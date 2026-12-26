@@ -1,0 +1,40 @@
+name: Firmware
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [fiberhome_hg5585f-ct, qemu_virt]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git patch util-linux coreutils bc bison flex libssl-dev libelf-dev \
+            rsync curl xz-utils python3 python3-pyelftools squashfs-tools gdisk e2fsprogs \
+            dosfstools device-tree-compiler u-boot-tools qemu-system-arm \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Check Linux build prerequisites
+        run: make prereq
+      - name: Build and audit HG5585F-CT
+        if: matrix.profile == 'fiberhome_hg5585f-ct'
+        run: make CONFIG=configs/${{ matrix.profile }}.config
+      - name: Build and audit QEMU, then probe PCI and MMIO
+        if: matrix.profile == 'qemu_virt'
+        run: make test-qemu
+      - name: Verify artifacts
+        run: |
+          for dir in bin/targets/*/*; do
+            (cd "$dir" && sha256sum -c sha256sums)
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.profile }}-audit
+          path: |
+            bin/targets/*/*/*-abi.log
+            bin/targets/*/*/sha256sums
+          if-no-files-found: error
