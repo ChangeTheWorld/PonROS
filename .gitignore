@@ -1,0 +1,16 @@
+/build_dir/
+/staging_dir/
+/bin/
+/dl/
+*.itb
+*.npk
+*.img
+*.cpio*
+*.dtb
+*.bin
+*.o
+*.log
+*.pyc
+__pycache__/
+.DS_Store
+/stage1/preinit
