@@ -1,0 +1,3 @@
+#!/bin/sh
+# Executed before RouterOS loader starts (RAMBoot mode).
+echo "RouterOS RAMBoot rc.local initialized"

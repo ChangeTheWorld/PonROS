@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := all
 include include/target.mk
+include ros/versions.mk
 include rules.mk
 
 .PHONY: prereq
@@ -7,7 +8,7 @@ prereq:
 	@bash scripts/check-prereq.sh $(filter test-qemu,$(MAKECMDGOALS))
 
 include include/kernel.mk
-include include/image.mk include/fit.mk
+include include/ros-packages.mk include/image.mk include/fit.mk
 
 .PHONY: clean dirclean
 clean:
