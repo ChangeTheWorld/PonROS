@@ -18,4 +18,4 @@ $(OUT)/npu-webui-d: $(sources) $(common) pon.h cJSON.h
 $(OUT)/ponros-sysupgrade: sysupgrade_cli.c $(common)
 
 $(OUT)/npu-webui-d $(OUT)/ponros-sysupgrade:
-	$(WEBUI_CC) $(CFLAGS) $(UAPI) -std=$(STANDARD) -Os -Wall -Wextra -static -pthread -s -o $@ $(filter %.c,$^)
+	$(WEBUI_CC) $(CFLAGS) $(UAPI) -std=$(STANDARD) -Os -Wall -Wextra -static -pthread -s -o $@ $(filter %.c,$^) -lm

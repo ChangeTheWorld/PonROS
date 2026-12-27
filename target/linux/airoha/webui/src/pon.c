@@ -2,6 +2,7 @@
 #include "cJSON.h"
 #include "webui.h"
 #include <glob.h>
+#include <math.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -571,14 +572,116 @@ static char *capture(char *const argv[]) {
 static char *pond(char *command) {
     return capture((char *[]){BASE "bin/airoha-pond", command, "--line", "line0", NULL});
 }
+static char last_apply_error[512];
+
+static void read_apply_log(void) {
+    last_apply_error[0] = 0;
+    FILE *f = fopen("/ram/pon-apply.log", "re");
+    if (!f)
+        return;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    if (sz > (long)sizeof(last_apply_error) - 1)
+        fseek(f, sz - ((long)sizeof(last_apply_error) - 1), SEEK_SET);
+    else
+        fseek(f, 0, SEEK_SET);
+    size_t n = fread(last_apply_error, 1, sizeof(last_apply_error) - 1, f);
+    last_apply_error[n] = 0;
+    fclose(f);
+}
+
 static bool apply(char *action) {
     char *data = capture((char *[]){"/pckg/option/bin/sh", BASE "apply.sh", action, NULL});
-    if (!data)
+    if (!data) {
+        read_apply_log();
         return false;
+    }
     free(data);
+    last_apply_error[0] = 0;
     started = time(NULL);
     cleared = 0;
     return true;
+}
+
+static bool read_line_file(const char *path, char *buf, size_t size) {
+    FILE *f = fopen(path, "re");
+    if (!f)
+        return false;
+    bool ok = fgets(buf, size, f) != NULL;
+    fclose(f);
+    if (!ok)
+        return false;
+    size_t len = strlen(buf);
+    while (len && (buf[len - 1] == '\n' || buf[len - 1] == '\r'))
+        buf[--len] = 0;
+    return len > 0;
+}
+
+static bool find_frontend_dir(char *out, size_t size) {
+    static const char *const patterns[] = {
+        "/sys/bus/i2c/drivers/airoha-paged-bosa/*-*",
+        "/sys/bus/i2c/drivers/airoha-en7572/*-*",
+    };
+    for (size_t p = 0; p < COUNT(patterns); p++) {
+        glob_t paths = {0};
+        glob(patterns[p], 0, NULL, &paths);
+        for (size_t i = 0; i < paths.gl_pathc; i++) {
+            char probe[300];
+            snprintf(probe, sizeof(probe), "%s/model", paths.gl_pathv[i]);
+            if (!access(probe, R_OK)) {
+                snprintf(out, size, "%s", paths.gl_pathv[i]);
+                globfree(&paths);
+                return true;
+            }
+        }
+        globfree(&paths);
+    }
+    return false;
+}
+
+static void read_sysfs_ddm(const char *dir, Json *opt, Json *hw, bool fill_opt, bool diag) {
+    char path[300], line[128];
+    if (diag) {
+        snprintf(path, sizeof(path), "%s/calibration", dir);
+        if (read_line_file(path, line, sizeof(line)))
+            flag(hw, "bosa_calibration_ok", !strcmp(line, "ready"));
+    }
+    if (!fill_opt)
+        return;
+    snprintf(path, sizeof(path), "%s/ddm", dir);
+    FILE *f = fopen(path, "re");
+    if (!f)
+        return;
+    long temp = 0, volt = 0, bias = 0, txp = 0, rxp = 0;
+    bool has_temp = false, has_volt = false, has_bias = false, has_txp = false, has_rxp = false;
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "temperature_8472=%ld", &temp) == 1) has_temp = true;
+        else if (sscanf(line, "voltage_8472=%ld", &volt) == 1) has_volt = true;
+        else if (sscanf(line, "tx_bias_8472=%ld", &bias) == 1) has_bias = true;
+        else if (sscanf(line, "tx_power_8472=%ld", &txp) == 1) has_txp = true;
+        else if (sscanf(line, "rx_power_8472=%ld", &rxp) == 1) has_rxp = true;
+    }
+    fclose(f);
+    if (has_temp) {
+        cJSON_DeleteItemFromObjectCaseSensitive(opt, "temperature_c");
+        num(opt, "temperature_c", temp / 256.0);
+    }
+    if (has_volt) {
+        cJSON_DeleteItemFromObjectCaseSensitive(opt, "voltage_v");
+        num(opt, "voltage_v", volt * 0.0001);
+    }
+    if (has_bias) {
+        cJSON_DeleteItemFromObjectCaseSensitive(opt, "bias_ma");
+        num(opt, "bias_ma", bias * 0.002);
+    }
+    if (has_txp) {
+        cJSON_DeleteItemFromObjectCaseSensitive(opt, "tx_power_dbm");
+        num(opt, "tx_power_dbm", txp <= 0 ? -40.0 : 10.0 * log10((double)txp) - 40.0);
+    }
+    if (has_rxp) {
+        cJSON_DeleteItemFromObjectCaseSensitive(opt, "rx_power_dbm");
+        num(opt, "rx_power_dbm", rxp <= 0 ? -40.0 : 10.0 * log10((double)rxp) - 40.0);
+    }
 }
 static void live_events(Json *out, const char *proto) {
     char *data = pond("events"), *p = data, *row;
@@ -667,7 +770,19 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
          *phy = get(snapshot, "line");
     bool connected = truth(a, "channel_available"),
          link = ep ? truth(reg, "llid_valid") : !strcmp(value(reg, "onu_state"), "O5");
-    flag(out, "available", snapshot || !access("/sys/module/airoha_en7572", F_OK));
+    char fdir[256] = "", fmodel[64] = "";
+    bool has_frontend = find_frontend_dir(fdir, sizeof(fdir));
+    if (has_frontend) {
+        char mpath[300];
+        snprintf(mpath, sizeof(mpath), "%s/model", fdir);
+        if (read_line_file(mpath, fmodel, sizeof(fmodel))) {
+            cJSON_SetValuestring(get(opt, "frontend_model"), fmodel);
+            cJSON_SetValuestring(get(hw, "frontend"), fmodel);
+        }
+    }
+    flag(out, "available",
+         snapshot || has_frontend || !access("/sys/module/airoha_paged_bosa", F_OK) ||
+             !access("/sys/module/airoha_en7572", F_OK));
     const char *state = !*mode       ? "Disabled"
                         : !snapshot  ? "Unavailable"
                         : ep && link ? "MPCP Registered"
@@ -692,6 +807,8 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
     copy(opt, "temperature_c", get(front, "temperature_celsius"));
     copy(opt, "voltage_v", get(front, "voltage_volts"));
     copy(opt, "bias_ma", get(front, "tx_bias_ma"));
+    if (has_frontend && !front)
+        read_sysfs_ddm(fdir, opt, hw, true, false);
     flag(agent, "running", a != NULL);
     flag(agent, "connected", connected);
     flag(agent, "synced",
@@ -771,8 +888,12 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
         factory(hw);
         if (get(front, "calibration"))
             flag(hw, "bosa_calibration_ok", !strcmp(value(front, "calibration"), "ready"));
-        else
+        else if (has_frontend)
+            read_sysfs_ddm(fdir, opt, hw, false, true);
+        if (!get(hw, "bosa_calibration_ok"))
             cJSON_AddNullToObject(hw, "bosa_calibration_ok");
+        if (*last_apply_error)
+            str(hw, "last_apply_error", last_apply_error);
         live_events(cJSON_AddArrayToObject(out, "events"), value(agent, "protocol"));
     }
     cJSON_Delete(snapshot);
@@ -790,8 +911,8 @@ static Json *snapshot(Json *cfg, bool diag, bool privileged) {
     const char *sn = value(x, "serial_number");
     str(line, "serial_number", !*sn && sim() ? "FHTT12345678" : sn);
     str(line, "registration_id", privileged ? value(x, "registration_id") : "");
-    str(opt, "frontend_model", "EN7572");
-    str(hw, "frontend", "EN7572");
+    str(opt, "frontend_model", sim() ? "EN7572" : "Unavailable");
+    str(hw, "frontend", sim() ? "EN7572" : "Unavailable");
     str(agent, "protocol", !*mode ? "none" : *mode == 'e' ? "oam" : "omci");
     cJSON_AddArrayToObject(dp, "gems");
     if (sim()) {
@@ -892,8 +1013,13 @@ static int dispatch(const char *route, const char *auth, Json *body, Json **resp
             scenario[0] = 0;
             transition(cfg, "Configuration applied");
         } else if (!apply("apply")) {
+            char saved_err[512];
+            snprintf(saved_err, sizeof(saved_err), "%s", last_apply_error);
             if (save_config(previous))
                 apply("apply");
+            snprintf(last_apply_error, sizeof(last_apply_error), "%s", saved_err);
+            *response = cJSON_CreateObject();
+            str(*response, "error", *saved_err ? saved_err : "PON apply failed");
             code = 503;
         }
         cJSON_Delete(previous);
@@ -920,7 +1046,7 @@ int pon_request(const char *route, const char *auth, const char *payload, char *
             goto done;
     }
     code = dispatch(route, auth, body, &response);
-    if (code == 200) {
+    if (code == 200 || response) {
         *reply = response ? cJSON_PrintUnformatted(response) : strdup("{\"ok\":true}");
         if (!*reply)
             code = 503;

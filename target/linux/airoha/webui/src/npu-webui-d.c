@@ -416,9 +416,13 @@ static void request(FILE *io) {
         payload[len] = 0;
         char *reply = NULL;
         int code = pon_request(route, auth, payload, &reply);
-        headers(io, code, origin);
-        if (reply) fputs(reply, io);
-        free(reply);
+        if (reply) {
+            response_headers(io, code, origin);
+            fputs(reply, io);
+            free(reply);
+        } else {
+            headers(io, code, origin);
+        }
         return;
     }
     const char prefix[] = "POST /api/firmware/";
