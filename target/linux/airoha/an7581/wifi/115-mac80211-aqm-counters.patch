@@ -1,0 +1,58 @@
+From: Enceka <enceka@yeah.net>
+Subject: mac80211: correct PHY AQM labels and count per-TID memory pressure
+
+--- a/include/net/fq.h
++++ b/include/net/fq.h
+@@ -54,4 +54,5 @@
+ 	u32 backlog_packets;
+ 	u32 overlimit;
++	u32 overmemory;
+ 	u32 collisions;
+ 	u32 flows;
+--- a/include/net/fq_impl.h
++++ b/include/net/fq_impl.h
+@@ -240,4 +240,5 @@
+ 		fq->overlimit++;
+ 		if (oom) {
++			flow->tin->overmemory++;
+ 			fq->overmemory++;
+ 			oom = (fq->memory_usage > fq->memory_limit);
+--- a/net/mac80211/debugfs.c
++++ b/net/mac80211/debugfs.c
+@@ -99,6 +99,6 @@
+ 			fq->flows_cnt,
+ 			fq->backlog,
++			fq->overlimit,
+ 			fq->overmemory,
+-			fq->overlimit,
+ 			fq->collisions,
+ 			fq->memory_usage,
+--- a/net/mac80211/debugfs_sta.c
++++ b/net/mac80211/debugfs_sta.c
+@@ -134,5 +134,5 @@
+ STA_OPS(last_seq_ctrl);
+ 
+-#define AQM_TXQ_ENTRY_LEN 130
++#define AQM_TXQ_ENTRY_LEN 192
+ 
+ static ssize_t sta_aqm_read(struct file *file, char __user *userbuf,
+@@ -161,5 +161,5 @@
+ 	p += scnprintf(p,
+ 		       bufsz + buf - p,
+-		       "tid ac backlog-bytes backlog-packets new-flows drops marks overlimit collisions tx-bytes tx-packets flags\n");
++		       "tid ac backlog-bytes backlog-packets new-flows drops marks overlimit overmemory collisions tx-bytes tx-packets flags\n");
+ 
+ 	for (i = 0; i < ARRAY_SIZE(sta->sta.txq); i++) {
+@@ -168,5 +168,5 @@
+ 		txqi = to_txq_info(sta->sta.txq[i]);
+ 		p += scnprintf(p, bufsz + buf - p,
+-			       "%d %d %u %u %u %u %u %u %u %u %u 0x%lx(%s%s%s%s)\n",
++			       "%d %d %u %u %u %u %u %u %u %u %u %u 0x%lx(%s%s%s%s)\n",
+ 			       txqi->txq.tid,
+ 			       txqi->txq.ac,
+@@ -177,4 +177,5 @@
+ 			       txqi->cstats.ecn_mark,
+ 			       txqi->tin.overlimit,
++			       txqi->tin.overmemory,
+ 			       txqi->tin.collisions,
+ 			       txqi->tin.tx_bytes,

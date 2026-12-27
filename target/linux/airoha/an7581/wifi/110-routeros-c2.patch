@@ -147,23 +147,29 @@ From: Enceka <enceka@yeah.net>
  	struct wireless_dev wdev;
 --- a/net/mac80211/cfg.c
 +++ b/net/mac80211/cfg.c
-@@ -204,6 +204,32 @@
+@@ -204,6 +204,68 @@
  	return 0;
  }
  
-+static void ieee80211_cap_recv_8023(struct c2_handle *handle, struct sk_buff *skb)
++static void ieee80211_cap_drop(struct net_device *dev, struct sk_buff *skb)
 +{
-+	struct ieee80211_sub_if_data *sdata = READ_ONCE(handle->priv);
-+	struct netdev_queue *txq;
-+	struct net_device *dev;
++	if (dev)
++		dev->stats.tx_dropped++;
++	else
++		pr_warn_ratelimited("mac80211: C2 drop without a device\n");
++	dev_kfree_skb_any(skb);
++}
 +
-+	if (!sdata || !ieee80211_sdata_running(sdata))
-+		goto drop;
-+	dev = sdata->dev;
-+	if (!netif_running(dev) || !netif_device_present(dev))
-+		goto drop;
++static void ieee80211_cap_xmit(struct net_device *dev, struct sk_buff *skb)
++{
++	struct netdev_queue *txq;
 +
 +	skb->dev = dev;
++	if (skb->ip_summed == CHECKSUM_PARTIAL && skb_checksum_help(skb)) {
++		ieee80211_cap_drop(dev, skb);
++		return;
++	}
++
 +	local_bh_disable();
 +	txq = netdev_core_pick_tx(dev, skb, NULL);
 +	HARD_TX_LOCK(dev, txq, smp_processor_id());
@@ -172,15 +178,45 @@ From: Enceka <enceka@yeah.net>
 +		skb = NULL;
 +	HARD_TX_UNLOCK(dev, txq);
 +	local_bh_enable();
-+drop:
 +	if (skb)
-+		dev_kfree_skb_any(skb);
++		ieee80211_cap_drop(dev, skb);
++}
++
++static void ieee80211_cap_recv_8023(struct c2_handle *handle, struct sk_buff *skb)
++{
++	struct ieee80211_sub_if_data *sdata = READ_ONCE(handle->priv);
++	struct net_device *dev = sdata ? sdata->dev : skb->dev;
++	struct sk_buff *segs, *seg, *next;
++
++	if (!sdata || !ieee80211_sdata_running(sdata) ||
++	    !netif_running(dev) || !netif_device_present(dev))
++		goto drop;
++
++	if (!skb_is_gso(skb)) {
++		ieee80211_cap_xmit(dev, skb);
++		return;
++	}
++
++	skb->dev = dev;
++	segs = skb_gso_segment(skb, 0);
++	if (IS_ERR_OR_NULL(segs))
++		goto drop;
++
++	consume_skb(skb);
++	skb_list_walk_safe(segs, seg, next) {
++		skb_mark_not_on_list(seg);
++		ieee80211_cap_xmit(dev, seg);
++	}
++	return;
++
++drop:
++	ieee80211_cap_drop(dev, skb);
 +}
 +
  static int ieee80211_change_iface(struct wiphy *wiphy,
  				  struct net_device *dev,
  				  enum nl80211_iftype type,
-@@ -217,6 +243,20 @@
+@@ -217,6 +279,20 @@
  	ret = ieee80211_if_change_type(sdata, type);
  	if (ret)
  		return ret;
