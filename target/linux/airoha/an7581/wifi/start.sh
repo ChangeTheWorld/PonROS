@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export PATH=/pckg/option/bin:/bin:/sbin
-base=/flash/rw/wifi
+base=/flash/ponros/wifi
 mkdir -p /ram/pckg
 if [ ! -L /ram/pckg/wifi-qcom-be ]; then
     ln -s "$base/wifi-qcom-be" /ram/pckg/wifi-qcom-be

@@ -76,14 +76,24 @@ for extra in "$@"; do
 	cp "$extra" "$ROS_ROOT/var/pdb/$pkg/image"
 done
 
-install -m 0755 ros/files/rc.local "$ROS_ROOT/rw/disk/rc.local"
+mkdir -p "$ROS_ROOT/ponros/bin"
+cat > "$ROS_ROOT/ponros/version.txt" <<EOF
+DIST=PonROS
+VERSION=${ROS_VERSION:-7.25.3}
+BUILD=${PONROS_BUILD_TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}
+BOARD=${PROFILE:-unknown}
+TARGET=${TARGET:-unknown}
+BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+EOF
+install -m 0755 "$(dirname "$PREINIT")/ponros-persist-d" "$ROS_ROOT/ponros/bin/"
+install -m 0755 ros/files/rc.local "$ROS_ROOT/ponros/rc.local"
+printf '#!/bin/sh\nexec /flash/ponros/rc.local\n' > "$ROS_ROOT/rw/disk/rc.local"
+chmod 0755 "$ROS_ROOT/rw/disk/rc.local"
 if [[ -n "${WIFI_PAYLOAD:-}" ]]; then
-	cp -a "$WIFI_PAYLOAD" "$ROS_ROOT/rw/wifi"
-	echo '/pckg/option/bin/sh -x /flash/rw/wifi/start.sh > /ram/wifi-start.log 2>&1' >> "$ROS_ROOT/rw/disk/rc.local"
+	cp -a "$WIFI_PAYLOAD" "$ROS_ROOT/ponros/wifi"
 fi
 if [[ -n "${WEBUI_PAYLOAD:-}" ]]; then
-	cp -a "$WEBUI_PAYLOAD" "$ROS_ROOT/rw/webui"
-	echo '/pckg/option/bin/sh -x /flash/rw/webui/start.sh > /ram/webui-start.log 2>&1' >> "$ROS_ROOT/rw/disk/rc.local"
+	cp -a "$WEBUI_PAYLOAD" "$ROS_ROOT/ponros/webui"
 fi
 if [[ -n "$AUTORUN_SCR" ]]; then
 	[[ -f "$AUTORUN_SCR" ]] || { echo "ERROR: autorun script not found: $AUTORUN_SCR" >&2; exit 1; }

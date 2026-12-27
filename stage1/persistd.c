@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <mntent.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/inotify.h>
+#include <sys/mount.h>
+#include <sys/signalfd.h>
+#include <time.h>
+#include <unistd.h>
+#include "persist.h"
+
+#define MOUNT "/ram/persist"
+#define SOURCE "/flash/rw"
+#define PIDFILE "/ram/ponros-persist-d.pid"
+#define EVENTS (IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE | IN_ATTRIB)
+
+static int notify_fd, disk_watch, root_watch;
+
+static int mount_state(void)
+{
+	if (ensure_dir(MOUNT))
+		return -1;
+	FILE *fp = setmntent("/proc/mounts", "r");
+	if (!fp)
+		return -1;
+	struct mntent *entry;
+	bool mounted = false;
+	while ((entry = getmntent(fp))) {
+		if (strcmp(entry->mnt_dir, MOUNT))
+			continue;
+		mounted = !strcmp(entry->mnt_type, "ubifs") && !strcmp(entry->mnt_fsname, VOLUME);
+		endmntent(fp);
+		return mounted ? 0 : -1;
+	}
+	endmntent(fp);
+	return mount(VOLUME, MOUNT, "ubifs", MS_NOATIME, NULL);
+}
+
+static int watch_dir(int fd, bool root, bool disk)
+{
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/self/fd/%d", fd);
+	int wd = inotify_add_watch(notify_fd, path, EVENTS | IN_ONLYDIR);
+	if (wd < 0)
+		return -1;
+	if (disk)
+		disk_watch = wd;
+	if (root)
+		root_watch = wd;
+	return 0;
+}
+
+static int changed(void)
+{
+	char buf[16384] __attribute__((aligned(__alignof__(struct inotify_event))));
+	ssize_t len = read(notify_fd, buf, sizeof(buf));
+	if (len <= 0)
+		return -1;
+	for (char *p = buf; p < buf + len; ) {
+		struct inotify_event *event = (void *)p;
+		p += sizeof(*event) + event->len;
+		if (event->mask & (IN_Q_OVERFLOW | IN_IGNORED))
+			return 1;
+		if (event->len && excluded(event->name, event->wd == disk_watch))
+			continue;
+		if (event->wd == root_watch && (event->mask & IN_ISDIR) && event->len &&
+		    strcmp(event->name, "store") && strcmp(event->name, "disk") &&
+		    strcmp(event->name, "cm") && strcmp(event->name, "pckg"))
+			continue;
+		return 1;
+	}
+	return 0;
+}
+
+static int flush_state(int volume)
+{
+	static unsigned count;
+	char status[256];
+	/* Watch each directory before reading it, including newly moved trees. */
+	int next = inotify_init1(IN_CLOEXEC);
+	if (next < 0)
+		return -1;
+	if (notify_fd >= 0)
+		close(notify_fd);
+	notify_fd = next;
+	disk_watch = root_watch = -1;
+	int files = copy_tree(SOURCE, MOUNT "/ponros/rw", watch_dir);
+	if (syncfs(volume) || files < 0)
+		return -1;
+	int len = snprintf(status, sizeof(status),
+		"{\"mode\":\"persistent\",\"mounted\":true,\"last_sync_epoch\":%lld,"
+		"\"sync_count\":%u,\"files_synced\":%d,\"ubi_vol\":\"rootfs_data\"}\n",
+		(long long)time(NULL), ++count, files);
+	return atomic_write("/ram/persist-status.json", status, len, 0644);
+}
+
+static long long now_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+int main(void)
+{
+	if (!persistent() || !volume_present() || access("/flash/ponros/persist-ready", F_OK))
+		return 0;
+	sigset_t mask;
+	sigemptyset(&mask);
+	sigaddset(&mask, SIGUSR1);
+	sigaddset(&mask, SIGTERM);
+	sigaddset(&mask, SIGINT);
+	if (sigprocmask(SIG_BLOCK, &mask, NULL))
+		return 1;
+	int signals = signalfd(-1, &mask, SFD_CLOEXEC);
+	int pid = open(PIDFILE, O_WRONLY | O_CREAT | O_NOFOLLOW, 0644);
+	if (signals < 0 || pid < 0 || flock(pid, LOCK_EX | LOCK_NB) ||
+	    mount_state() || ensure_dir(MOUNT "/ponros") || ensure_dir(MOUNT "/ponros/rw")) {
+		perror("ponros-persist-d: startup");
+		return 1;
+	}
+	int volume = open(MOUNT, DIR_FLAGS);
+	if (volume < 0 || ftruncate(pid, 0) || dprintf(pid, "%d\n", getpid()) < 0)
+		return 1;
+
+	notify_fd = -1;
+	long long deadline = now_ms() + 5000;
+	bool initial = true;
+	for (;;) {
+		long long remaining = deadline - now_ms();
+		int timeout = deadline < 0 ? -1 : remaining > 0 ? (int)remaining : 0;
+		if (initial && timeout > 100)
+			timeout = 100;
+		struct pollfd fds[] = {{signals, POLLIN, 0}, {notify_fd, POLLIN, 0}};
+		if (poll(fds, 2, timeout) < 0) {
+			if (errno == EINTR)
+				continue;
+			return 1;
+		}
+		bool stop = false;
+		if (fds[0].revents) {
+			struct signalfd_siginfo info;
+			if (read(signals, &info, sizeof(info)) != sizeof(info))
+				return 1;
+			stop = info.ssi_signo != SIGUSR1;
+		} else {
+			if (fds[1].revents && changed())
+				deadline = now_ms() + 1500;
+			if ((deadline < 0 || now_ms() < deadline) &&
+			    (!initial || access(SOURCE "/store", F_OK)))
+				continue;
+		}
+		initial = false;
+		int err = flush_state(volume);
+		if (err)
+			perror("ponros-persist-d: sync");
+		if (stop) {
+			unlink(PIDFILE);
+			return err ? 1 : 0;
+		}
+		deadline = err ? now_ms() + 5000 : -1;
+	}
+}

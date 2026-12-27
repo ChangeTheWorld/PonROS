@@ -1,4 +1,6 @@
 OUT ?= .
+CFLAGS := -O2 -Wall -Wextra -static -s
 .PHONY: all
 all:
-	$(CROSS_COMPILE)gcc -O2 -Wall -Wextra -static -s -o "$(OUT)/preinit" preinit.c
+	$(CROSS_COMPILE)gcc $(CFLAGS) -o "$(OUT)/preinit" preinit.c persist.c
+	$(CROSS_COMPILE)gcc $(CFLAGS) -o "$(OUT)/ponros-persist-d" persistd.c persist.c
