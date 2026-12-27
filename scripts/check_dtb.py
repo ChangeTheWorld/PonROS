@@ -25,13 +25,28 @@ if 'fiberhome,hg5585f-ct' in tree:
 
     npu = '/soc/npu@1e900000'
     binary = '/reserved-memory/npu-binary@84000000'
+    pkt = '/reserved-memory/npu-pkt@94000000'
+    ba = '/reserved-memory/npu-ba@95000000'
+    wifi = '/soc/pcie@1fc20000/pcie@0,0/wifi@0,0'
+    eth = '/soc/ethernet@1fb50000'
+
+    def handles_for(*nodes):
+        return ' '.join(prop(node, 'phandle', 'x') for node in nodes)
+
     firmware = ' '.join(f'airoha/en7581_MT7916_npu_{part}.bin'
                         for part in ('rv32', 'data'))
     if (prop(npu, 'status') != 'okay' or
             prop(npu, 'firmware-name') != firmware or
-            prop(npu, 'memory-region-names') != 'binary' or
-            prop(npu, 'memory-region', 'x') != prop(binary, 'phandle', 'x') or
+            prop(npu, 'memory-region-names') != 'binary pkt ba' or
+            prop(npu, 'memory-region', 'x') != handles_for(binary, pkt, ba) or
+            prop(pkt, 'reg', 'x') != '0 94000000 0 1000000' or
+            prop(ba, 'reg', 'x') != '0 95000000 0 200000' or
+            any(prop(node, 'no-map', 'x') for node in (pkt, ba)) or
+            prop(wifi, 'airoha,npu', 'x') != handles_for(npu) or
+            prop(wifi, 'airoha,eth', 'x') != handles_for(eth) or
+            prop(eth, 'airoha,wed', 'x') != handles_for(
+                '/soc/wed@1fa02000', '/soc/wed@1fa03000') or
             prop(binary, 'reg', 'x') != '0 84000000 0 a00000' or
             prop(npu, 'airoha,npu-mt7916-rx', 'x')):
         sys.exit('Invalid HG5585F-CT NPU firmware or memory configuration')
-    print('DTB MT7916 NPU enabled with 10 MiB binary region')
+    print('DTB MT7916 NPU enabled with binary, pkt, ba and PCIe1 WED links')

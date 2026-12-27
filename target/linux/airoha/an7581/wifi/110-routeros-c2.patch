@@ -147,7 +147,7 @@ From: Enceka <enceka@yeah.net>
  	struct wireless_dev wdev;
 --- a/net/mac80211/cfg.c
 +++ b/net/mac80211/cfg.c
-@@ -204,6 +204,68 @@
+@@ -204,6 +204,81 @@
  	return 0;
  }
  
@@ -162,12 +162,25 @@ From: Enceka <enceka@yeah.net>
 +
 +static void ieee80211_cap_xmit(struct net_device *dev, struct sk_buff *skb)
 +{
++	struct ieee80211_sub_if_data *sdata = IEEE80211_DEV_TO_SUB_IF(dev);
 +	struct netdev_queue *txq;
 +
 +	skb->dev = dev;
 +	if (skb->ip_summed == CHECKSUM_PARTIAL && skb_checksum_help(skb)) {
 +		ieee80211_cap_drop(dev, skb);
 +		return;
++	}
++
++	if (sdata->local->ops->c2_xmit && skb_ext_exist(skb, SKB_EXT_AIROHA) &&
++	    pskb_may_pull(skb, ETH_HLEN) && is_valid_ether_addr(skb->data)) {
++		struct sta_info *sta;
++
++		rcu_read_lock();
++		sta = sta_info_get(sdata, skb->data);
++		if (sta && test_sta_flag(sta, WLAN_STA_AUTHORIZED))
++			sdata->local->ops->c2_xmit(&sdata->local->hw, &sdata->vif,
++						  &sta->sta, skb);
++		rcu_read_unlock();
 +	}
 +
 +	local_bh_disable();
@@ -216,7 +229,7 @@ From: Enceka <enceka@yeah.net>
  static int ieee80211_change_iface(struct wiphy *wiphy,
  				  struct net_device *dev,
  				  enum nl80211_iftype type,
-@@ -217,6 +279,20 @@
+@@ -217,6 +292,20 @@
  	ret = ieee80211_if_change_type(sdata, type);
  	if (ret)
  		return ret;
@@ -288,3 +301,25 @@ From: Enceka <enceka@yeah.net>
  
  		/* deliver to local stack */
  		if (rx->list)
+--- a/include/net/mac80211.h
++++ b/include/net/mac80211.h
+@@ -4173,0 +4174,2 @@
++	void (*c2_xmit)(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
++			struct ieee80211_sta *sta, struct sk_buff *skb);
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -4177,0 +4178,9 @@
++static void ieee80211_c2_xmit(struct ieee80211_sub_if_data *sdata,
++			      struct sta_info *sta, struct sk_buff *skb)
++{
++	if (sdata->local->ops->c2_xmit && skb_ext_exist(skb, SKB_EXT_AIROHA) &&
++	    sta && test_sta_flag(sta, WLAN_STA_AUTHORIZED))
++		sdata->local->ops->c2_xmit(&sdata->local->hw, &sdata->vif,
++					   &sta->sta, skb);
++}
++
+@@ -4202,0 +4212,2 @@
++	ieee80211_c2_xmit(sdata, sta, skb);
++
+@@ -4616,0 +4628,1 @@
++	ieee80211_c2_xmit(sdata, sta, skb);

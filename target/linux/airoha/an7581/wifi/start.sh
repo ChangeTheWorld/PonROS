@@ -8,8 +8,8 @@ if [ ! -L /ram/pckg/wifi-qcom-be ]; then
 fi
 printf %s "$base/firmware" > /sys/module/firmware_class/parameters/path
 if [ ! -d /sys/module/airoha_npu ]; then
-    /pckg/option/bin/insmod "$base/modules/airoha_npu.ko" ||
-        echo "NPU unavailable, continuing with software forwarding" >&2
+    # mt7915e imports the NPU transport symbols at module load time.
+    /pckg/option/bin/insmod "$base/modules/airoha_npu.ko"
 fi
 if [ ! -d /sys/kernel/debug/ppe ]; then
     mount -t debugfs debugfs /sys/kernel/debug || :
@@ -25,6 +25,10 @@ if [ ! -d /sys/module/c2 ]; then
 fi
 for module in compat cfg80211 mac80211 mt76 mt76-connac-lib mt7915e; do
     if [ ! -d "/sys/module/$(printf %s "$module" | tr - _)" ]; then
-        /pckg/option/bin/insmod "$base/modules/$module.ko"
+        set --
+        if [ "$module" = mt7915e ]; then
+            set -- wed_enable=1 npu_enable=1
+        fi
+        /pckg/option/bin/insmod "$base/modules/$module.ko" "$@"
     fi
 done
