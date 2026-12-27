@@ -50,4 +50,4 @@ void settings(FILE *);
 bool authorize(const char *);
 void router_info(FILE *, const char *);
 void refresh_clients(const char *);
-void client_info(FILE *, const char *, const char *);
+void client_info(FILE *, const char *, const char *, const char *);

@@ -30,7 +30,15 @@
     flows = { entries: [] },
     history = [],
     selected = "",
+    selectedLabel = "",
     mode = "clients",
+    mergeDevices = (() => {
+      try {
+        return localStorage.getItem("npu-merge-devices") !== "0";
+      } catch {
+        return true;
+      }
+    })(),
     metric = 0;
   const metrics = [
     ["Total", "Hardware", "Mbps"],
@@ -53,7 +61,7 @@
  <div id="npu-message" role="alert"></div>
  <div class="kpis"></div>
  <div class="plots">
- <section class="npu-panel"><div class="npu-row"><h2>Forwarding paths</h2>${segments("mode", ["Clients", "SoC ports"])}</div><div class="diagram"></div></section>
+ <section class="npu-panel"><div class="npu-row"><h2>Forwarding paths</h2><div class="tools"><button id="npu-merge" type="button" aria-pressed="${mergeDevices}" title="Merge IPv4 and IPv6 entries of the same device">Merge devices</button>${segments("mode", ["Clients", "SoC ports"])}</div></div><div class="diagram"></div></section>
  <section class="npu-panel"><div class="npu-row"><h2>Live trend</h2><select id="npu-metric" aria-label="Trend metric"><option>Throughput (Mbps)</option><option>Packet rate (Kpps)</option><option>Buffer & CPU (%)</option></select></div>
  <div class="trend"></div></section></div>
  <section class="npu-panel"><div class="npu-row"><h2>PSE queues</h2><small>Input / Output · Drops</small></div><div class="matrix"></div><div class="radios"></div></section>
@@ -79,6 +87,17 @@
     $("#npu-flush").onclick = () => control({ action: "flush" });
     $("#npu-min").onchange = (e) => control({ action: "set_min_pkts", value: Number(e.target.value) });
     $(".clear").onclick = () => select("");
+    $("#npu-merge").onclick = () => {
+      mergeDevices = !mergeDevices;
+      $("#npu-merge").setAttribute("aria-pressed", String(mergeDevices));
+      try {
+        localStorage.setItem("npu-merge-devices", mergeDevices ? "1" : "0");
+      } catch {}
+      selected = "";
+      selectedLabel = "";
+      topology();
+      table();
+    };
     root.querySelectorAll(".segments").forEach(
       (group) =>
         (group.onclick = (e) => {
@@ -86,6 +105,7 @@
           [...group.children].forEach((b) => b.setAttribute("aria-pressed", String(b === e.target)));
           if (group.dataset.group === "mode") {
             mode = e.target === group.firstChild ? "clients" : "soc";
+            $("#npu-merge").hidden = mode === "soc";
             topology();
           } else table();
         }),
@@ -292,38 +312,78 @@
     table();
   }
 
-  function select(key) {
+  function select(key, label = "") {
     selected = key;
+    selectedLabel = key ? label || key : "";
     topology();
     table();
   }
+  function stripPort(ep) {
+    return String(ep || "")
+      .replace(/^\[([^\]]+)\].*$/, "$1")
+      .replace(/^((?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}):\d+$/, "$1")
+      .replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, "$1");
+  }
+  function clientAddr(f) {
+    if (f.client_ip) return f.client_ip;
+    const natParts = (f.nat || "").split("->");
+    const snat = natParts[0] && natParts[0] !== f.src;
+    const dnat = natParts[1] && natParts[1] !== f.dst;
+    const endpoint = snat || f.pse_port === "GDM2" ? f.src : dnat ? natParts[1] : f.pse_port === "GDM4" ? f.src : f.dst;
+    return stripPort(endpoint) || f.client_mac || "";
+  }
+  function deviceId(f) {
+    if (f.hostname) return "host:" + f.hostname.toLowerCase();
+    if (f.client_mac) return "mac:" + f.client_mac.toLowerCase();
+    const ip = clientAddr(f);
+    return ip ? "ip:" + ip.toLowerCase() : "";
+  }
   function client(f) {
-    const endpoint = f.pse_port === "GDM4" ? f.src : f.nat.split("->")[1] || f.dst;
-    return (
-      f.client_ip ||
-      endpoint.replace(/^\[([^\]]+)\].*$/, "$1").replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, "$1") ||
-      f.client_mac
-    );
+    const id = deviceId(f);
+    if (!id) return "";
+    if (mergeDevices) return id;
+    const fam = f.family === "IPv6" || f.family === "IPv4" ? f.family : "Other";
+    return `${id}|${fam}`;
+  }
+  function stackBadge(families) {
+    const v4 = families.has("IPv4"),
+      v6 = families.has("IPv6");
+    if (v4 && v6) return { text: "v4+v6", cls: "dual" };
+    if (v6) return { text: "IPv6", cls: "v6" };
+    if (v4) return { text: "IPv4", cls: "v4" };
+    return null;
   }
   function topology() {
     const compact = matchMedia("(max-width: 650px)").matches;
     const soc = mode === "soc",
       t = data;
+    $("#npu-merge").hidden = soc;
     const wifiActive = (t.ppe?.wifi_flows ?? flows.wifi) > 0;
     const hasWifi = wifiActive || t.radios?.length;
     const clients = new Map();
     for (const f of flows.entries) {
+      if (f.state !== "BND" && !f.hostname && !f.client_ip) continue;
       const key = client(f);
       if (!key) continue;
       if (!clients.has(key))
-        clients.set(key, { key, label: f.hostname || key, rate: 0, paths: [null, null, null] });
+        clients.set(key, {
+          key,
+          label: f.hostname || clientAddr(f),
+          rate: 0,
+          count: 0,
+          families: new Set(),
+          paths: [null, null, null],
+        });
       const item = clients.get(key),
         rate = f.rate_bps / 1e6;
+      if (f.hostname && item.label !== f.hostname) item.label = f.hostname;
+      if (f.family) item.families.add(f.family);
+      item.count++;
       item.rate += rate;
       item.paths[f.state !== "BND" ? 2 : (f.wifi ?? (f.band || f.egress === "Wi-Fi")) ? 1 : 0] += rate;
     }
     const activeClients = [...clients.values()]
-      .sort((a, b) => Number(b.key === selected) - Number(a.key === selected) || b.rate - a.rate)
+      .sort((a, b) => Number(b.key === selected) - Number(a.key === selected) || b.rate - a.rate || b.count - a.count)
       .slice(0, 5);
     const lanes = [
       t.ppe?.hw_bytes != null ? t.hw_mbps : null,
@@ -364,7 +424,7 @@
           ["CDM2", "P5"],
           ...(hasWifi ? [wifiNode] : []),
         ]
-      : activeClients.map((c) => [c.label, mbps(c.rate), c.key]);
+      : activeClients.map((c) => [c.label, mbps(c.rate), c.key, stackBadge(c.families), c.count]);
     const colors = soc ? ["green", "blue", "blue"] : ["green", "blue", "amber"];
     const paths = [],
       nodes = [];
@@ -414,12 +474,17 @@
     });
     if (!right.length) right.push(["No active clients", ""]);
     [left, center, right].forEach((list, col) =>
-      list.forEach(([label, sub, key], i) => {
+      list.forEach(([label, sub, key, badge, count], i) => {
         const clickable = !soc && col === 2 && key;
         const highlight = wifiActive && (soc ? col === 2 && i === 3 : col === 1 && i === 1);
         const full = String(label);
+        const tip = badge ? `${full} (${badge.text}, ${count} flows)` : full;
+        const pickLabel = badge && !mergeDevices ? `${full} · ${badge.text}` : full;
+        const subMarkup = badge
+          ? `<rect class="tag-bg tag-${badge.cls}" x="8" y="25" rx="4" width="38" height="14"/><text class="tag-txt tag-${badge.cls}" x="27" y="35">${esc(badge.text)}</text><text class="caption right" x="134" y="35">${esc(sub)}</text>`
+          : `<text class="caption" x="72" y="35">${esc(sub)}</text>`;
         nodes.push(
-          `<g transform="translate(${col * step} ${y(i, list.length) - 23})" class="${col === 1 ? colors[i] : ""} ${highlight || (clickable && key === selected) ? "picked" : ""}" ${clickable ? `role="button" tabindex="0" data-client="${esc(key)}"` : ""}><title>${esc(full)}</title><rect x="1" y="1" rx="7" width="142" height="44"/><text x="72" y="19">${esc(full.length > 17 ? full.slice(0, 16) + "…" : full)}</text><text class="caption" x="72" y="35">${esc(sub)}</text></g>`,
+          `<g transform="translate(${col * step} ${y(i, list.length) - 23})" class="${col === 1 ? colors[i] : ""} ${highlight || (clickable && key === selected) ? "picked" : ""}" ${clickable ? `role="button" tabindex="0" data-client="${esc(key)}" data-label="${esc(pickLabel)}"` : ""}><title>${esc(tip)}</title><rect x="1" y="1" rx="7" width="142" height="44"/><text x="72" y="18">${esc(full.length > 17 ? full.slice(0, 16) + "…" : full)}</text>${subMarkup}</g>`,
         );
       }),
     );
@@ -428,7 +493,8 @@
     $(".diagram")
       .querySelectorAll("[data-client]")
       .forEach((el) => {
-        el.onclick = () => select(el.dataset.client === selected ? "" : el.dataset.client);
+        el.onclick = () =>
+          select(el.dataset.client === selected ? "" : el.dataset.client, el.dataset.label || "");
         el.onkeydown = (e) => {
           if (["Enter", " "].includes(e.key)) {
             e.preventDefault();
@@ -484,7 +550,7 @@
     $(".counts").textContent =
       `${rows.length} shown · ${flows.bound ?? "—"} BND · ${flows.unbound ?? "—"} UNB`;
     $(".clear").hidden = !selected;
-    $(".clear").textContent = selected + " ×";
+    $(".clear").textContent = (selectedLabel || selected) + " ×";
     $("tbody").innerHTML =
       rows
         .map(

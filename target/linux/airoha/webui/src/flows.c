@@ -147,6 +147,8 @@ void init_ports(void) {
 }
 
 static const char *egress(const struct flow *f) {
+    if (port(f) == 2)
+        return "pon1";
     if (port(f) == 9)
         return *interfaces[6] ? interfaces[6] : "ether1";
     if (port(f) == 1) {
@@ -170,15 +172,34 @@ static const char *egress(const struct flow *f) {
 }
 
 static void endpoint(FILE *out, const char *value) {
-    if (strspn(value, "0123456789ABCDEFabcdef") == 32) {
-        char addr[INET6_ADDRSTRLEN];
-        unsigned char raw[16];
+    char addr[INET6_ADDRSTRLEN];
+    unsigned char raw[16];
+    if (strspn(value, "0123456789ABCDEFabcdef") == 32 && (value[32] == 0 || value[32] == ':')) {
         for (int i = 0; i < 16; i++)
             sscanf(value + 2 * i, "%2hhx", &raw[i]);
         inet_ntop(AF_INET6, raw, addr, sizeof(addr));
         fprintf(out, "\"[%s]%s\"", addr, value + 32);
-    } else
-        quote(out, value);
+        return;
+    }
+    size_t colons = 0;
+    const char *last = NULL;
+    for (const char *p = value; *p; p++) {
+        if (*p == ':') {
+            colons++;
+            last = p;
+        }
+    }
+    if (colons == 8 && last && (size_t)(last - value) < sizeof(addr)) {
+        char ip[INET6_ADDRSTRLEN];
+        memcpy(ip, value, (size_t)(last - value));
+        ip[last - value] = 0;
+        if (inet_pton(AF_INET6, ip, raw) == 1) {
+            inet_ntop(AF_INET6, raw, addr, sizeof(addr));
+            fprintf(out, "\"[%s]%s\"", addr, last);
+            return;
+        }
+    }
+    quote(out, value);
 }
 
 static void emit(FILE *out, const struct flow *f) {
@@ -190,8 +211,20 @@ static void emit(FILE *out, const struct flow *f) {
         dst += 2;
     } else
         dst = "";
-    char *to = strstr(f->eth, "->"), *rewrite = strstr(f->nat, "->");
-    bool upstream = port(f) == 9;
+    char *to = strstr(f->eth, "->");
+    const char *dmac = to ? to + 2 : "";
+    char nsrc[112] = "";
+    const char *ndst = "";
+    if (*f->nat) {
+        strcpy(nsrc, f->nat);
+        char *p = strstr(nsrc, "->");
+        if (p) {
+            *p = 0;
+            ndst = p + 2;
+        }
+    }
+    bool snat = *nsrc && strcmp(src, nsrc);
+    bool dnat = *ndst && strcmp(dst, ndst);
     unsigned type = (f->ib1 >> 25) & 7;
     fprintf(out,
             "{\"slot\":%u,\"state\":\"%s\",\"proto\":\"%s\",\"family\":\"%s\",\"pse_port\":\"%s\","
@@ -222,7 +255,16 @@ static void emit(FILE *out, const struct flow *f) {
     quote(out, f->eth);
     fprintf(out, ",\"packets\":%llu,\"bytes\":%llu,\"rate_bps\":%.0f,\"pps\":%.2f,", f->packets,
             f->bytes, f->bps, f->pps);
-    client_info(out, upstream ? src : rewrite ? rewrite + 2 : dst, upstream || !to ? "" : to + 2);
+    if (snat)
+        client_info(out, src, "", "");
+    else if (dnat)
+        client_info(out, ndst, dmac, "");
+    else if (port(f) == 2)
+        client_info(out, src, "", "");
+    else if (port(f) == 3 || port(f) == 7)
+        client_info(out, dst, dmac, "");
+    else
+        client_info(out, dst, dmac, src);
     fputc('}', out);
 }
 

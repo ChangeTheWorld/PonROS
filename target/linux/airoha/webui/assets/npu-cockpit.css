@@ -262,14 +262,51 @@ body.npu-standalone #npu-cockpit-root {
   font-weight: 450;
   fill: var(--muted);
 }
-#npu-cockpit-root .diagram rect {
+#npu-cockpit-root .diagram .caption.right {
+  text-anchor: end;
+}
+#npu-cockpit-root .diagram rect.tag-bg {
+  stroke: none;
+  fill: var(--shade);
+}
+#npu-cockpit-root .diagram rect.tag-v4 {
+  fill: color-mix(in srgb, var(--blue) 14%, transparent);
+}
+#npu-cockpit-root .diagram rect.tag-v6 {
+  fill: color-mix(in srgb, var(--green) 16%, transparent);
+}
+#npu-cockpit-root .diagram rect.tag-dual {
+  fill: color-mix(in srgb, var(--amber) 16%, transparent);
+}
+#npu-cockpit-root .diagram text.tag-txt {
+  font-size: 9.5px;
+  font-weight: 700;
+  fill: var(--muted);
+}
+#npu-cockpit-root .diagram text.tag-v4 {
+  fill: var(--blue);
+}
+#npu-cockpit-root .diagram text.tag-v6 {
+  fill: var(--green);
+}
+#npu-cockpit-root .diagram text.tag-dual {
+  fill: var(--amber);
+}
+#npu-merge {
+  padding: 4px 10px;
+  min-height: 30px;
+}
+#npu-merge[aria-pressed="true"] {
+  border-color: var(--blue);
+}
+#npu-cockpit-root .diagram rect:not(.tag-bg) {
   fill: var(--surface);
   stroke: var(--border);
 }
 #npu-cockpit-root [data-client] {
   cursor: pointer;
 }
-#npu-cockpit-root .diagram :is(.picked, :hover, :focus-visible) > rect {
+#npu-cockpit-root .diagram :is(.picked, :hover, :focus-visible) > rect:not(.tag-bg) {
   stroke: var(--blue);
   stroke-width: 2;
 }

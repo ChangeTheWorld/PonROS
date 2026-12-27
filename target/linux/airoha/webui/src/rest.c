@@ -169,8 +169,8 @@ void router_info(FILE *out, const char *auth) {
     pthread_mutex_unlock(&lock);
 }
 
-static struct record leases[128], stations[128];
-static size_t nleases, nstations;
+static struct record leases[128], stations[128], neighbors[256];
+static size_t nleases, nstations, nneighbors;
 
 static size_t query(const char *path, const char *auth, struct record *rows, size_t limit) {
     static char buf[65536];
@@ -189,22 +189,132 @@ void refresh_clients(const char *auth) {
         return;
     nleases = query("ip/dhcp-server/lease", auth, leases, COUNT(leases));
     nstations = query("interface/wifi/registration-table", auth, stations, COUNT(stations));
+    nneighbors = query("ipv6/neighbor", auth, neighbors, COUNT(neighbors));
 }
 
-void client_info(FILE *out, const char *endpoint, const char *mac) {
-    size_t n = strcspn(endpoint, ":");
-    for (size_t i = 0; i < nleases; i++) {
-        struct record *r = &leases[i];
-        if ((n && strlen(r->ip) == n && !strncmp(endpoint, r->ip, n)) ||
-            (*mac && !strcasecmp(r->mac, mac))) {
-            fputs("\"hostname\":", out);
-            quote(out, r->name);
-            fputs(",\"client_ip\":", out);
-            quote(out, r->ip);
-            mac = r->mac;
-            fputc(',', out);
-            break;
+static bool parse_ip_addr(const char *ep, int *af, unsigned char out[16]) {
+    if (!ep || !*ep)
+        return false;
+    if (strspn(ep, "0123456789ABCDEFabcdef") == 32 && (ep[32] == 0 || ep[32] == ':')) {
+        for (int i = 0; i < 16; i++)
+            sscanf(ep + 2 * i, "%2hhx", &out[i]);
+        *af = AF_INET6;
+        return true;
+    }
+    char buf[64];
+    const char *start = ep;
+    size_t len = strlen(ep);
+    if (*start == '[') {
+        const char *end = strchr(start + 1, ']');
+        if (!end)
+            return false;
+        start++;
+        len = (size_t)(end - start);
+    } else {
+        size_t colons = 0;
+        const char *last = NULL;
+        for (const char *p = start; *p; p++) {
+            if (*p == ':') {
+                colons++;
+                last = p;
+            }
         }
+        if ((colons == 1 || colons == 8) && last)
+            len = (size_t)(last - start);
+    }
+    if (!len || len >= sizeof(buf))
+        return false;
+    memcpy(buf, start, len);
+    buf[len] = 0;
+    if (inet_pton(AF_INET, buf, out) == 1) {
+        *af = AF_INET;
+        return true;
+    }
+    if (inet_pton(AF_INET6, buf, out) == 1) {
+        *af = AF_INET6;
+        return true;
+    }
+    return false;
+}
+
+static bool same_ip(const char *a, const char *b) {
+    int af1, af2;
+    unsigned char raw1[16], raw2[16];
+    if (!parse_ip_addr(a, &af1, raw1) || !parse_ip_addr(b, &af2, raw2) || af1 != af2)
+        return false;
+    return !memcmp(raw1, raw2, af1 == AF_INET ? 4 : 16);
+}
+
+static bool lookup_client(const char *ep, const char *mac, const struct record **out_lease,
+                          const char **out_mac) {
+    const struct record *lease = NULL;
+    const char *resolved = "";
+    if (ep && *ep) {
+        for (size_t i = 0; i < nleases; i++) {
+            if (same_ip(ep, leases[i].ip)) {
+                lease = &leases[i];
+                resolved = lease->mac;
+                break;
+            }
+        }
+        if (!lease) {
+            for (size_t i = 0; i < nneighbors; i++) {
+                if (neighbors[i].mac[0] && same_ip(ep, neighbors[i].ip)) {
+                    resolved = neighbors[i].mac;
+                    break;
+                }
+            }
+        }
+    }
+    if (!*resolved && mac && *mac) {
+        for (size_t i = 0; i < nleases; i++)
+            if (!strcasecmp(leases[i].mac, mac)) {
+                lease = &leases[i];
+                resolved = lease->mac;
+                break;
+            }
+        if (!*resolved) {
+            for (size_t i = 0; i < nstations; i++)
+                if (!strcasecmp(stations[i].mac, mac)) {
+                    resolved = stations[i].mac;
+                    break;
+                }
+        }
+        if (!*resolved) {
+            for (size_t i = 0; i < nneighbors; i++)
+                if (neighbors[i].mac[0] && !strcasecmp(neighbors[i].mac, mac)) {
+                    resolved = neighbors[i].mac;
+                    break;
+                }
+        }
+    }
+    if (!lease && *resolved) {
+        for (size_t i = 0; i < nleases; i++)
+            if (!strcasecmp(leases[i].mac, resolved)) {
+                lease = &leases[i];
+                break;
+            }
+    }
+    *out_lease = lease;
+    *out_mac = resolved;
+    return lease != NULL || *resolved != 0;
+}
+
+void client_info(FILE *out, const char *ep1, const char *mac1, const char *ep2) {
+    const struct record *lease = NULL;
+    const char *mac = "";
+    if (!lookup_client(ep1, mac1, &lease, &mac)) {
+        if (ep2 && *ep2)
+            lookup_client(ep2, "", &lease, &mac);
+        else if (mac1 && *mac1)
+            mac = mac1;
+    }
+    if (lease) {
+        fputs("\"hostname\":", out);
+        quote(out, lease->name);
+        fputs(",\"client_ip\":", out);
+        quote(out, lease->ip);
+        fputc(',', out);
     }
     for (size_t i = 0; i < nstations; i++) {
         if (*mac && !strcasecmp(mac, stations[i].mac)) {
