@@ -29,3 +29,6 @@ for module in compat/compat net/wireless/cfg80211 net/mac80211/mac80211 \
               "$mt76/mt76" "$mt76/mt76-connac-lib" "$mt76/mt7915/mt7915e"; do
     "${CROSS_COMPILE}strip" --strip-debug -o "$out/modules/${module##*/}.ko" "$src/$module.ko"
 done
+
+"${CROSS_COMPILE}strip" --strip-debug -o "$out/modules/airoha_npu.ko" \
+    "$build/obj/drivers/net/ethernet/airoha/airoha_npu.ko"

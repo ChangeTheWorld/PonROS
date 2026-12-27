@@ -203,3 +203,12 @@
 		};
 	};
 };
+
+&npu {
+	memory-region = <&npu_binary>;
+	memory-region-names = "binary";
+	firmware-name = "airoha/en7581_MT7916_npu_rv32.bin",
+			"airoha/en7581_MT7916_npu_data.bin";
+	airoha,npu-mt7916-rx;
+	status = "okay";
+};

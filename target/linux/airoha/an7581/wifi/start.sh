@@ -7,6 +7,13 @@ if [ ! -L /ram/pckg/wifi-qcom-be ]; then
     ln -s "$base/wifi-qcom-be" /ram/pckg/wifi-qcom-be
 fi
 printf %s "$base/firmware" > /sys/module/firmware_class/parameters/path
+if [ ! -d /sys/module/airoha_npu ]; then
+    /pckg/option/bin/insmod "$base/modules/airoha_npu.ko" ||
+        echo "NPU unavailable, continuing with software forwarding" >&2
+fi
+if [ ! -d /sys/kernel/debug/ppe ]; then
+    mount -t debugfs debugfs /sys/kernel/debug || :
+fi
 # The primary HIF times out waiting for the MCU patch semaphore on MSI.
 # Select INTx before binding mt7915e on this dedicated root port.
 echo 0 > /sys/bus/pci/devices/0001:00:00.0/msi_bus

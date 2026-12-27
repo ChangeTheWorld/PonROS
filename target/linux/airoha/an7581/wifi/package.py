@@ -31,11 +31,11 @@ def map_radios(helper):
     helper.write_bytes(data)
 
 
-build, main, packages = map(Path, sys.argv[1:])
+build, main, packages, npu_firmware = map(Path, sys.argv[1:])
 out = build / "wifi"
 modules = out / "modules"
-required = {"packet_hook.ko", "c2.ko", "c2glue.ko", "compat.ko", "cfg80211.ko", "mac80211.ko",
-            "mt76.ko", "mt76-connac-lib.ko", "mt7915e.ko"}
+required = {"airoha_npu.ko", "packet_hook.ko", "c2.ko", "c2glue.ko", "compat.ko",
+            "cfg80211.ko", "mac80211.ko", "mt76.ko", "mt76-connac-lib.ko", "mt7915e.ko"}
 with tempfile.TemporaryDirectory(dir=build) as tmp:
     work = Path(tmp)
     base = work / "base"
@@ -70,4 +70,8 @@ with tempfile.TemporaryDirectory(dir=build) as tmp:
            [*firmware, "lib/firmware/regulatory.db"],
            "611369379fd967ea50e4bbda0b72f2217b1705f056eeccb1bc855a17d3373c2b")
     shutil.copytree(mtk / "lib/firmware", out / "firmware")
+airoha = out / "firmware/airoha"
+airoha.mkdir()
+for part in ("rv32", "data"):
+    shutil.copy2(npu_firmware / f"en7581_MT7916_npu_{part}.bin", airoha)
 shutil.copy2(Path(__file__).with_name("start.sh"), out)

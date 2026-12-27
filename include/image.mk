@@ -19,11 +19,12 @@ kernel.bin: audit
 AUTORUN_SCR := $(BUILD_DIR)/autorun.scr
 ifneq ($(WIFI_DIR),)
 BACKPORTS_TAR ?= $(DL_DIR)/backports-6.1.110-1.tar.xz
+NPU_FIRMWARE_DIR ?= $(CURDIR)/../ponwrt/package/firmware/airoha-en7581-mt7916-npu-firmware/files
 WIFI_NPK_DIR ?= $(ROS_NPK_DIR)
 .PHONY: wifi
 wifi: audit
 	bash "$(WIFI_DIR)/build.sh" "$(BUILD_DIR)" "$(BACKPORTS_TAR)" "$(JOBS)"
-	PYTHONPATH=scripts python3 "$(WIFI_DIR)/package.py" "$(BUILD_DIR)" "$(MAIN_NPK)" "$(WIFI_NPK_DIR)"
+	PYTHONPATH=scripts python3 "$(WIFI_DIR)/package.py" "$(BUILD_DIR)" "$(MAIN_NPK)" "$(WIFI_NPK_DIR)" "$(NPU_FIRMWARE_DIR)"
 
 initramfs.cpio.xz: wifi
 initramfs.cpio.xz: export WIFI_PAYLOAD := $(BUILD_DIR)/wifi

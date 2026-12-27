@@ -2,6 +2,8 @@
 # ether2-ether4 are bridged on 192.168.9.0/24 with DHCP server.
 # ether1 (2.5G) is intentionally left outside the bridge for user configuration.
 
+/ip settings set allow-fast-path=no
+
 :local waited 0
 :while (([:len [/interface ethernet find where default-name~"ether[2-4]"]] < 3) && ($waited < 15)) do={
     :delay 1s
