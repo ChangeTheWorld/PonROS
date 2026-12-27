@@ -11,8 +11,6 @@
 
 	aliases {
 		serial0 = &uart1;
-		ethernet0 = &gdm4;
-		ethernet1 = &gdm1;
 	};
 
 	chosen {
