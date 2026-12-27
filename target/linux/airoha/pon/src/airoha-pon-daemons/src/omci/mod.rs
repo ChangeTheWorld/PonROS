@@ -75,12 +75,17 @@ pub fn run_agent(
     let loid_configured = !identity.loid.is_empty();
     let omcc_version = identity.omcc_version;
     let disable_enhanced_security = identity.disable_enhanced_security;
-    let mut backend = DataPathBackend::for_omci_interface(interface, identity.alloc_id_timeout)?;
-    if let Some(serial) = backend.active_serial_number()? {
+    let mut backend = DataPathBackend::for_omci_interface(interface, identity.alloc_id_timeout)
+        .map_err(|error| io::Error::new(error.kind(), format!("omci backend init: {error}")))?;
+    if let Some(serial) = backend
+        .active_serial_number()
+        .map_err(|error| io::Error::new(error.kind(), format!("omci active serial: {error}")))?
+    {
         identity.serial_number = serial.to_vec();
     }
     let mut mib = Mib::from_identity(&identity);
-    let socket = PacketSocket::open(interface)?;
+    let socket = PacketSocket::open(interface)
+        .map_err(|error| io::Error::new(error.kind(), format!("omci packet socket {interface}: {error}")))?;
     let status = StatusHub::new(interface, loid_configured);
     let initial_provisioning = mib.provisioning_snapshot();
     backend.reconcile(&initial_provisioning);

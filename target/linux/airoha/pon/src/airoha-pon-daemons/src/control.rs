@@ -16,9 +16,24 @@ impl ControlServer {
     where
         F: Fn(UnixStream) -> io::Result<()> + Send + Sync + 'static,
     {
-        prepare_socket_path(socket_path)?;
-        let listener = UnixListener::bind(socket_path)?;
-        fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600))?;
+        prepare_socket_path(socket_path).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("preparing socket {}: {error}", socket_path.display()),
+            )
+        })?;
+        let listener = UnixListener::bind(socket_path).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("binding socket {}: {error}", socket_path.display()),
+            )
+        })?;
+        fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600)).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("chmod socket {}: {error}", socket_path.display()),
+            )
+        })?;
 
         thread::Builder::new()
             .name("pon-control".to_owned())

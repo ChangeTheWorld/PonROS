@@ -20,7 +20,10 @@ pub fn parent_xpon_attribute(interface: &str, attribute: &str) -> io::Result<Opt
 }
 
 fn parent_interface_path(interface: &str) -> io::Result<PathBuf> {
-    let iflink = read_trimmed(format!("/sys/class/net/{interface}/iflink"))?;
+    let iflink_path = format!("/sys/class/net/{interface}/iflink");
+    let iflink = read_trimmed(&iflink_path).map_err(|error| {
+        io::Error::new(error.kind(), format!("reading {iflink_path}: {error}"))
+    })?;
 
     for entry in fs::read_dir("/sys/class/net")? {
         let entry = entry?;
@@ -35,7 +38,7 @@ fn parent_interface_path(interface: &str) -> io::Result<PathBuf> {
 
     Err(io::Error::new(
         io::ErrorKind::NotFound,
-        format!("parent interface for {interface} was not found"),
+        format!("parent interface for {interface} (iflink={iflink}) was not found"),
     ))
 }
 

@@ -5,7 +5,9 @@ export PATH=$base/bin:/pckg/option/bin:/bin:/sbin
 conf=${PON_CONF_PATH:-/flash/rw/pon.conf}
 pidfile=/ram/airoha-pond.line0.pid
 socket=/ram/airoha-pond.line0.sock
-[ -d /sys/module/airoha_en7572 ] || exit 1
+logfile=/ram/pon-apply.log
+exec 2>"$logfile"
+[ -d /sys/module/airoha_en7572 ] || [ -d /sys/module/airoha_paged_bosa ] || exit 1
 # Read data only. Never source the UCI file.
 option() {
     sed -n "/^[[:space:]]*option[[:space:]]*$1[[:space:]]/ {
@@ -65,7 +67,15 @@ if [ "${1:-}" != restart_agent ]; then
     pon-link "$dev" up
 fi
 pon-link "$ctrl" up
+rm -f "$socket"
 setsid airoha-pond --config "$conf" --socket "$socket" --line line0 </dev/null >/ram/airoha-pond.log 2>&1 &
 echo $! > "$pidfile"
-sleep 1
-airoha-pond status --socket "$socket" --line line0 >/dev/null
+i=0
+while [ ! -S "$socket" ] && [ "$i" -lt 20 ]; do
+    usleep 100000
+    i=$((i + 1))
+done
+if ! airoha-pond status --socket "$socket" --line line0 >/dev/null; then
+    [ -f /ram/airoha-pond.log ] && cat /ram/airoha-pond.log >&2
+    exit 1
+fi
