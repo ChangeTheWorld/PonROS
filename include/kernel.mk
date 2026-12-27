@@ -9,18 +9,18 @@ prepare: prereq
 	mkdir -p "$(LINUX)" "$(OBJ)" "$(OUT)"
 ifneq ($(KERNEL_SRC),)
 	test -f "$(KERNEL_SRC)/Kconfig"
-	rsync -a --delete --exclude=.git "$(KERNEL_SRC)/" "$(LINUX)/"
+	rsync -a --no-times --checksum --delete --exclude=.git "$(KERNEL_SRC)/" "$(LINUX)/"
 else
 	git init -q "$(BUILD_DIR)/source"
 	git -C "$(BUILD_DIR)/source" cat-file -e "$(KERNEL_GIT_REV)^{commit}" 2>/dev/null || \
 		git -C "$(BUILD_DIR)/source" fetch --depth 1 "$(KERNEL_GIT_URL)" "$(KERNEL_GIT_REV)"
 	git -C "$(BUILD_DIR)/source" checkout -q --detach "$(KERNEL_GIT_REV)"
-	rsync -a --delete --exclude=.git "$(BUILD_DIR)/source/" "$(LINUX)/"
+	rsync -a --no-times --checksum --delete --exclude=.git "$(BUILD_DIR)/source/" "$(LINUX)/"
 endif
 	for p in $(sort $(wildcard $(BOARD_DIR)/patches-5.6/*.patch)); do patch -d "$(LINUX)" -p1 < "$$p"; done
 ifneq ($(DEVICE_DTS),)
 	mkdir -p "$(DTS_DIR)"
-	rsync -a $(BOARD_DIR)/dts/*.dts* "$(DTS_DIR)/"
+	rsync -a --no-times --checksum $(BOARD_DIR)/dts/*.dts* "$(DTS_DIR)/"
 endif
 	scripts/kconfig-merge.sh "$(LINUX)" "$(OBJ)" $(FRAGMENTS)
 
