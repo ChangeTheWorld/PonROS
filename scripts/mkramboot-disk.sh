@@ -92,6 +92,12 @@ chmod 0755 "$ROS_ROOT/rw/disk/rc.local"
 if [[ -n "${WIFI_PAYLOAD:-}" ]]; then
 	cp -a "$WIFI_PAYLOAD" "$ROS_ROOT/ponros/wifi"
 fi
+if [[ -n "${PON_PAYLOAD:-}" ]]; then
+	cp -a "$PON_PAYLOAD" "$ROS_ROOT/ponros/pon"
+	if [[ -d "$ROS_ROOT/ponros/wifi/firmware/airoha" ]]; then
+		ln -s ../../../pon/firmware/airoha/en7572 "$ROS_ROOT/ponros/wifi/firmware/airoha/en7572"
+	fi
+fi
 if [[ -n "${WEBUI_PAYLOAD:-}" ]]; then
 	cp -a "$WEBUI_PAYLOAD" "$ROS_ROOT/ponros/webui"
 fi

@@ -29,12 +29,21 @@ wifi: audit
 initramfs.cpio.xz: wifi
 initramfs.cpio.xz: export WIFI_PAYLOAD := $(BUILD_DIR)/wifi
 endif
+ifneq ($(PON_DIR),)
+.PHONY: pon
+pon: audit
+	bash "$(PON_DIR)/build.sh" "$(BUILD_DIR)" "$(OBJ)"
+
+initramfs.cpio.xz: pon
+initramfs.cpio.xz: export PON_PAYLOAD := $(BUILD_DIR)/pon
+endif
+
 ifneq ($(WEBUI_DIR),)
 .PHONY: webui
 webui:
 	mkdir -p "$(BUILD_DIR)/webui/assets"
 	$(MAKE) -C "$(WEBUI_DIR)/src" OUT="$(BUILD_DIR)/webui"
-	install -m 0644 "$(WEBUI_DIR)"/assets/{npu-cockpit.js,npu-cockpit.css,npu.html,firmware.html} "$(BUILD_DIR)/webui/assets/"
+	install -m 0644 "$(WEBUI_DIR)"/assets/{npu-cockpit.js,npu-cockpit.css,npu.html,pon.html,firmware.html} "$(BUILD_DIR)/webui/assets/"
 	install -m 0755 "$(WEBUI_DIR)/start.sh" "$(BUILD_DIR)/webui/"
 
 initramfs.cpio.xz: webui

@@ -4,7 +4,7 @@ base=/flash/ponros
 if grep -Eq '(^| )ponros\.persist=1( |$)' /proc/cmdline && [ -f "$base/persist-ready" ]; then
     setsid "$base/bin/ponros-persist-d" </dev/null >/ram/ponros-persist-d.log 2>&1 &
 fi
-for service in wifi webui; do
+for service in wifi pon webui; do
     if [ -f "$base/$service/start.sh" ]; then
         /pckg/option/bin/sh -x "$base/$service/start.sh" >"/ram/$service-start.log" 2>&1
     fi

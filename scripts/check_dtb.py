@@ -70,3 +70,32 @@ if 'fiberhome,hg5585f-ct' in tree:
         sys.exit('Invalid BL2, UBI or factory EEPROM layout')
     print('DTB BL2 read-only, factory EEPROM OK, UBI',
           'read-only' if 'read-only' in readonly else 'writable')
+
+    i2c = '/soc/i2c0@1fbf8000'
+    bosa = i2c + '/optical-front-end@51'
+    pcs = '/soc/pcs@1fa08000'
+    xpon = '/soc/ethernet@1fb64000'
+    gdm2 = eth + '/ethernet@2'
+    calibration = factory + '/calibration@0'
+    serial = factory + '/pon-serial@2010'
+    mac = factory + '/mac-address@2000'
+    if (any(prop(node, 'status') != 'okay'
+            for node in (i2c, bosa, pcs, xpon, gdm2)) or
+            prop(i2c, 'clocks', 'x') != handles_for('/soc/i2cclock') or
+            prop('/soc/i2cclock', 'status') != 'okay' or
+            prop(bosa, 'reg', 'x') != '51' or
+            prop(bosa, 'tx-disable-gpios', 'x').split()[1:] != ['26', '0'] or
+            prop(bosa, 'nvmem-cells', 'x') != handles_for(calibration) or
+            prop(xpon, 'optical-front-end', 'x') != handles_for(bosa) or
+            prop(xpon, 'data-path', 'x') != handles_for(gdm2) or
+            prop(xpon, 'nvmem-cells', 'x') != handles_for(serial) or
+            any(prop(node, 'pcs-handle', 'x') != handles_for(pcs)
+                for node in (xpon, gdm2)) or
+            prop(gdm2, 'airoha,pon-data-path', 'x') or
+            prop(gdm2, 'ros-name') != 'pon1' or
+            prop(gdm2, 'nvmem-cells', 'x') != handles_for(mac) or
+            prop(calibration, 'reg', 'x') != '0 800' or
+            prop(mac, 'reg', 'x') != '2000 6' or
+            prop(serial, 'reg', 'x') != '2010 8'):
+        sys.exit('Invalid HG5585F-CT PON wiring or factory cells')
+    print('DTB PON I2C0 BOSA, PCS, xPON, GDM2 pon1 and factory cells OK')

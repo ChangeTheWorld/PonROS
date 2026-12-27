@@ -39,6 +39,7 @@ $(error Unknown target/profile combination. Run make list-devices)
 endif
 BOARD_DIR := target/linux/$(firstword $(subst /, ,$(TARGET)))
 # Discard the platform default from profile enumeration before selecting the board.
+PON_DIR :=
 WEBUI_DIR :=
 SUBTARGET := $(lastword $(subst /, ,$(TARGET)))
 include $(BOARD_DIR)/Makefile

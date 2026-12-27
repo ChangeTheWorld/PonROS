@@ -28,6 +28,24 @@
 	leds {
 		compatible = "gpio-leds";
 
+		pon-registration {
+			label = "pon-registration";
+			gpios = <&en7581_pinctrl 14 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "pon1-registration";
+		};
+
+		pon-los {
+			label = "pon-los";
+			gpios = <&en7581_pinctrl 16 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "pon1-los";
+		};
+
+		pon-online {
+			label = "pon-online";
+			gpios = <&en7581_pinctrl 5 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "pon1-online";
+		};
+
 		power {
 			label = "blue:power";
 			gpios = <&en7581_pinctrl 13 GPIO_ACTIVE_LOW>;
@@ -49,6 +67,14 @@
 &en7581_pinctrl {
 	gpio-ranges = <&en7581_pinctrl 0 13 50>;
 	airoha,chip-scu = <&chip_scu>;
+
+	pon_pins: pon-pins {
+		mux {
+			/* Leave GPIO38/TX_DISABLE under optical frontend control. */
+			function = "pon";
+			groups = "pon_tx_disable_gpio";
+		};
+	};
 
 	mdio_pins: mdio-pins {
 		mux {
@@ -93,6 +119,47 @@
 		reset-assert-us = <100000>;
 		reset-deassert-us = <100000>;
 	};
+};
+
+&i2cclock {
+	status = "okay";
+};
+
+&i2c0 {
+	status = "okay";
+
+	hg5585f_bosa: optical-front-end@51 {
+		/* Board data identifies either GN or UX compatible optical frontends. */
+		compatible = "fiberhome,hg5x-bosa", "airoha,paged-bosa";
+		reg = <0x51>;
+		fiberhome,ben-active-high;
+		nvmem-cells = <&pon_calibration>;
+		nvmem-cell-names = "calibration";
+		tx-disable-gpios = <&en7581_pinctrl 38 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
+
+&pon_pcs {
+	status = "okay";
+};
+
+&xpon_mac {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pon_pins>;
+	optical-front-end = <&hg5585f_bosa>;
+	data-path = <&gdm2>;
+	nvmem-cells = <&fiberhome_pon_serial>;
+	nvmem-cell-names = "pon-serial";
+	status = "okay";
+};
+
+&gdm2 {
+	ros-name = "pon1";
+	nvmem-cells = <&fiberhome_base_mac>;
+	nvmem-cell-names = "mac-address";
+	airoha,pon-data-path;
+	status = "okay";
 };
 
 &gdm4 {
@@ -150,6 +217,18 @@
 						volname = "factory";
 						#address-cells = <1>;
 						#size-cells = <1>;
+
+						pon_calibration: calibration@0 {
+							reg = <0x0 0x800>;
+						};
+
+						fiberhome_base_mac: mac-address@2000 {
+							reg = <0x2000 0x6>;
+						};
+
+						fiberhome_pon_serial: pon-serial@2010 {
+							reg = <0x2010 0x8>;
+						};
 
 						wifi_eeprom: eeprom@1000 {
 							reg = <0x1000 0x1000>;
