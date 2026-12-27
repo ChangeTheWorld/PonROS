@@ -17,6 +17,17 @@ kernel.bin: audit
 	cp "$(KERNEL)" "$(PRODUCT)-$@"
 
 AUTORUN_SCR := $(BUILD_DIR)/autorun.scr
+ifneq ($(WIFI_DIR),)
+BACKPORTS_TAR ?= $(DL_DIR)/backports-6.1.110-1.tar.xz
+WIFI_NPK_DIR ?= $(ROS_NPK_DIR)
+.PHONY: wifi
+wifi: audit
+	bash "$(WIFI_DIR)/build.sh" "$(BUILD_DIR)" "$(BACKPORTS_TAR)" "$(JOBS)"
+	PYTHONPATH=scripts python3 "$(WIFI_DIR)/package.py" "$(BUILD_DIR)" "$(MAIN_NPK)" "$(WIFI_NPK_DIR)"
+
+initramfs.cpio.xz: wifi
+initramfs.cpio.xz: export WIFI_PAYLOAD := $(BUILD_DIR)/wifi
+endif
 initramfs.cpio.xz: audit $(ROS_DEFCONF)
 	$(MAKE) -C stage1 OUT="$(BUILD_DIR)"
 	{ \

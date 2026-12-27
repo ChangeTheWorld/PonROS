@@ -69,7 +69,8 @@ def parse_modinfo(data: bytes) -> dict:
     return info
 
 
-def audit_squashfs(sq_dir: str, vmlinux_syms: set, mod_syms: dict, check_all: bool) -> int:
+def audit_squashfs(sq_dir: str, vmlinux_syms: set, mod_syms: dict, check_all: bool,
+                   required=CORE_MODULES) -> int:
     defined_by_ros_ko = set()
     undef_by_ros_ko = {}
     bad_vermagic = []
@@ -94,7 +95,7 @@ def audit_squashfs(sq_dir: str, vmlinux_syms: set, mod_syms: dict, check_all: bo
                 exports = elf.get_section_by_name("__ksymtab_strings")
                 if exports:
                     defined_by_ros_ko.update(exports.data().decode("ascii").split("\0"))
-                if not check_all and fn not in CORE_MODULES:
+                if not check_all and fn not in required:
                     continue
                 undefs = set()
                 for sym in st.iter_symbols():
@@ -110,7 +111,7 @@ def audit_squashfs(sq_dir: str, vmlinux_syms: set, mod_syms: dict, check_all: bo
             print(f"  {rel}: '{vm}' (expected '{EXPECTED_VERMAGIC}')")
         return 1
 
-    absent = CORE_MODULES - {os.path.basename(path) for path in undef_by_ros_ko}
+    absent = required - {os.path.basename(path) for path in undef_by_ros_ko}
     if absent:
         print("ERROR: Required modules absent:", ", ".join(sorted(absent)))
         return 1
