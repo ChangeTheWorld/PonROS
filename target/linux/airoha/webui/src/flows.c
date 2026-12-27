@@ -1,0 +1,226 @@
+#include "webui.h"
+
+struct flow {
+    unsigned slot, ib1, ib2, etype;
+    char orig[112], nat[112], eth[40];
+    counter packets, bytes;
+    double bps, pps;
+};
+
+static struct {
+    uint32_t tuple, ms;
+    counter bytes, packets;
+} history[32768]; // PPE_SRAM_SIZE + PPE_DRAM_NUM_ENTRIES
+
+static unsigned port(const struct flow *f) { return (f->ib2 >> 5) & 15; }
+static bool bound(const struct flow *f) { return ((f->ib1 >> 28) & 3) == 2; }
+
+static bool parse_flow(char *line, struct flow *f, uint32_t ms) {
+    char state[8];
+    char *orig = strstr(line, " orig="), *nat = strstr(line, " new="), *eth = strstr(line, " eth="),
+         *info = strstr(line, " ib1=");
+    if (!eth || !info || sscanf(line, "%x %7s", &f->slot, state) != 2 || f->slot >= COUNT(history))
+        return false;
+    if (sscanf(eth, " eth=%39s etype=%x", f->eth, &f->etype) != 2 ||
+        sscanf(info, " ib1=%x ib2=%x packets=%llu bytes=%llu", &f->ib1, &f->ib2, &f->packets,
+               &f->bytes) != 4)
+        return false;
+    unsigned s = (f->ib1 >> 28) & 3;
+    if ((s != 1 && s != 2) || strcmp(state, s == 2 ? "BND" : "UNB"))
+        return false;
+    if (orig)
+        sscanf(orig, " orig=%111s", f->orig);
+    if (nat)
+        sscanf(nat, " new=%111s", f->nat);
+    uint32_t key = 2166136261u ^ (f->ib1 >> 25);
+    for (char *p = *f->orig ? f->orig : f->eth; *p; p++)
+        key = (key ^ (unsigned char)*p) * 16777619u;
+    typeof(*history) *old = &history[f->slot];
+    uint32_t dt = ms - old->ms;
+    if (old->tuple == key && dt && dt < 60000) {
+        f->bps = delta(f->bytes, old->bytes) * 8000.0 / dt;
+        f->pps = delta(f->packets, old->packets) * 1000.0 / dt;
+    }
+    *old = (typeof(*history)){key, ms, f->bytes, f->packets};
+    return true;
+}
+
+static int rank_flow(const void *a, const void *b) {
+    const struct flow *x = a, *y = b;
+    if (bound(x) != bound(y))
+        return bound(y) - bound(x);
+    if (x->bps != y->bps)
+        return x->bps > y->bps ? -1 : 1;
+    if (x->bytes != y->bytes)
+        return x->bytes > y->bytes ? -1 : 1;
+    return (int)x->slot - (int)y->slot;
+}
+
+static struct flow top[256];
+static size_t count;
+static unsigned unbound, wifi, bound_count;
+static counter sampled;
+static bool available;
+
+// Keep the lowest-ranked retained entry at the root while scanning all slots.
+static void retain(struct flow f) {
+    if (count < COUNT(top)) {
+        size_t i = count++;
+        while (i && rank_flow(&f, &top[(i - 1) / 2]) > 0) {
+            top[i] = top[(i - 1) / 2];
+            i = (i - 1) / 2;
+        }
+        top[i] = f;
+    } else if (rank_flow(&f, top) < 0) {
+        size_t i = 0;
+        while (2 * i + 1 < count) {
+            size_t child = 2 * i + 1;
+            if (child + 1 < count && rank_flow(&top[child + 1], &top[child]) > 0)
+                child++;
+            if (rank_flow(&f, &top[child]) >= 0)
+                break;
+            top[i] = top[child];
+            i = child;
+        }
+        top[i] = f;
+    }
+}
+
+static void scan(void) {
+    counter ms = now_ms();
+    if (sampled && ms - sampled < 1000)
+        return;
+    sampled = ms;
+    count = unbound = wifi = bound_count = 0;
+    FILE *file = fopen(PPE "entries", "r");
+    if (!file)
+        file = fopen(PPE "bind", "r");
+    available = file != NULL;
+    if (!file)
+        return;
+    char line[768];
+    while (fgets(line, sizeof(line), file)) {
+        struct flow f = {0};
+        if (!parse_flow(line, &f, ms))
+            continue;
+        if (bound(&f)) {
+            bound_count++;
+            wifi += port(&f) == 7;
+        } else
+            unbound++;
+        retain(f);
+    }
+    fclose(file);
+    qsort(top, count, sizeof(*top), rank_flow);
+}
+
+static const char *ports[] = {"CDM1", "GDM1", "GDM2", "GDM3", "PPE1", "CDM2", "CDM3", "CDM4",
+                              "PPE2", "GDM4", "CDM5", "P11",  "P12",  "P13",  "P14",  "Drop"};
+static char interfaces[7][32];
+
+void init_ports(void) {
+    for (size_t i = 0; i < COUNT(interfaces); i++) {
+        char path[160];
+        if (i == 6)
+            snprintf(path, sizeof(path), DT "soc/ethernet@1fb50000/ethernet@4/ros-name");
+        else
+            snprintf(path, sizeof(path), DT "soc/switch@1fb58000/ports/port@%zu/ros-name", i);
+        FILE *file = fopen(path, "r");
+        if (!file)
+            continue;
+        if (!fgets(interfaces[i], sizeof(interfaces[i]), file))
+            interfaces[i][0] = 0;
+        fclose(file);
+    }
+}
+
+static const char *egress(const struct flow *f) {
+    if (port(f) == 7)
+        return "Wi-Fi";
+    if (port(f) == 9)
+        return *interfaces[6] ? interfaces[6] : "ether1";
+    if (port(f) == 1) {
+        for (int i = 0; i < 6; i++)
+            if ((f->etype & 0x7fff) == (1u << i) && *interfaces[i])
+                return interfaces[i];
+        switch (f->etype & 0x7fff) {
+        case 4:
+            return "ether2";
+        case 8:
+            return "ether3";
+        case 16:
+            return "ether4";
+        case 0x0800:
+            return "ether1";
+        default:
+            return "DSA";
+        }
+    }
+    return ports[port(f)];
+}
+
+static void endpoint(FILE *out, const char *value) {
+    if (strspn(value, "0123456789ABCDEFabcdef") == 32) {
+        char addr[INET6_ADDRSTRLEN];
+        unsigned char raw[16];
+        for (int i = 0; i < 16; i++)
+            sscanf(value + 2 * i, "%2hhx", &raw[i]);
+        inet_ntop(AF_INET6, raw, addr, sizeof(addr));
+        fprintf(out, "\"[%s]%s\"", addr, value + 32);
+    } else
+        quote(out, value);
+}
+
+static void emit(FILE *out, const struct flow *f) {
+    char src[112];
+    strcpy(src, f->orig);
+    char *dst = strstr(src, "->");
+    if (dst) {
+        *dst = 0;
+        dst += 2;
+    } else
+        dst = "";
+    char *to = strstr(f->eth, "->"), *rewrite = strstr(f->nat, "->");
+    bool upstream = port(f) == 9;
+    unsigned type = (f->ib1 >> 25) & 7;
+    fprintf(out,
+            "{\"slot\":%u,\"state\":\"%s\",\"proto\":\"%s\",\"family\":\"%s\",\"pse_port\":\"%s\","
+            "\"nbq\":%u,\"egress\":",
+            f->slot, bound(f) ? "BND" : "UNB",
+            type == 2               ? "L2"
+            : (f->ib1 & (1u << 30)) ? "UDP"
+                                    : "TCP",
+            type >= 4   ? "IPv6"
+            : type == 2 ? "Bridge"
+                        : "IPv4",
+            ports[port(f)], f->ib2 & 31);
+    quote(out, egress(f));
+    fputs(",\"src\":", out);
+    endpoint(out, src);
+    fputs(",\"dst\":", out);
+    endpoint(out, dst);
+    fputs(",\"nat\":", out);
+    quote(out, f->nat);
+    fputs(",\"eth\":", out);
+    quote(out, f->eth);
+    fprintf(out, ",\"packets\":%llu,\"bytes\":%llu,\"rate_bps\":%.0f,\"pps\":%.2f,", f->packets,
+            f->bytes, f->bps, f->pps);
+    client_info(out, upstream ? src : rewrite ? rewrite + 2 : dst, upstream || !to ? "" : to + 2);
+    fputc('}', out);
+}
+
+void flows(FILE *out, const char *auth) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    scan();
+    refresh_clients(auth);
+    fprintf(out, "{\"available\":%s,\"bound\":%u,\"unbound\":%u,\"wifi\":%u,\"entries\":[",
+            available ? "true" : "false", bound_count, unbound, wifi);
+    for (size_t i = 0; i < count; i++) {
+        if (i)
+            fputc(',', out);
+        emit(out, &top[i]);
+    }
+    fputs("]}", out);
+    pthread_mutex_unlock(&lock);
+}

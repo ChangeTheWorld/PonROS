@@ -1,0 +1,428 @@
+body.npu-standalone {
+  margin: 0;
+}
+#page.npu-open {
+  grid-template-areas: "tc tc" "cc cc";
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+#page.npu-open > :not(header):not(#npu-cockpit-root),
+#npu-cockpit-root[hidden],
+#npu-cockpit-root [hidden] {
+  display: none !important;
+}
+#id_NPU_Offload,
+#id_NPU_Offload_alt {
+  gap: 6px;
+  white-space: nowrap;
+}
+#npu-cockpit-root {
+  --base: #f2f5f9;
+  --surface: #fff;
+  --ink: #19283b;
+  --muted: #53687e;
+  --border: #dbe3ec;
+  --shade: #f5f8fc;
+  --blue: #0967ba;
+  --green: #008364;
+  --amber: #ac5b06;
+  --rose: #ca294c;
+  grid-area: cc;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--base);
+  color: var(--ink);
+  font:
+    13px/1.5 Inter,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  isolation: isolate;
+}
+body.npu-standalone #npu-cockpit-root {
+  min-height: 100dvh;
+}
+@media (prefers-color-scheme: dark) {
+  #npu-cockpit-root {
+    color-scheme: dark;
+    --base: #0e141e;
+    --surface: #171f2b;
+    --ink: #eef5ff;
+    --muted: #a1b2c8;
+    --border: #2c394b;
+    --shade: #101924;
+    --blue: #58c7ff;
+    --green: #45e1ac;
+    --amber: #ffc161;
+    --rose: #ff7896;
+  }
+}
+#npu-cockpit-root * {
+  box-sizing: border-box;
+}
+#npu-cockpit-root .npu-wrap {
+  max-width: 1650px;
+  padding: 18px 24px 30px;
+  margin: auto;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+#npu-cockpit-root :is(.npu-row, .tools, .brand, .titlebar, .controls, #npu-system, label, .radios) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#npu-cockpit-root :is(.npu-row, .controls, .titlebar) {
+  justify-content: space-between;
+}
+#npu-cockpit-root .brand strong {
+  font-size: 20px;
+  letter-spacing: -0.6px;
+  white-space: nowrap;
+}
+#npu-cockpit-root :is(.brand svg, a, .blue) {
+  color: var(--blue);
+}
+#npu-cockpit-root .green {
+  color: var(--green);
+}
+#npu-cockpit-root .amber {
+  color: var(--amber);
+}
+#npu-cockpit-root .rose,
+#npu-message,
+#npu-cockpit-root dialog p {
+  color: var(--rose);
+}
+#npu-message:empty {
+  display: none;
+}
+#npu-cockpit-root :is(small, #npu-system, #npu-live, #npu-device) {
+  font-size: 12px;
+  color: var(--muted);
+}
+#npu-cockpit-root .npu-panel,
+#npu-cockpit-root dialog {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 2px 4px #13243c05;
+  padding: 16px 18px;
+}
+#npu-cockpit-root h2 {
+  display: inline-block;
+  margin: 0;
+  letter-spacing: -0.25px;
+  font:
+    600 15px/1.4 Inter,
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+}
+#npu-cockpit-root :is(button, input, select) {
+  appearance: auto;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--surface);
+  padding: 6px 10px;
+  min-height: 32px;
+  max-width: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+#npu-cockpit-root input {
+  cursor: text;
+}
+#npu-cockpit-root :is(button, select):hover {
+  border-color: var(--blue);
+}
+#npu-cockpit-root :disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+#npu-cockpit-root .segments {
+  display: flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--shade);
+  border: 1px solid var(--border);
+}
+#npu-cockpit-root .segments button {
+  border: 0;
+  background: none;
+  padding: 4px 10px;
+  min-height: 24px;
+  color: var(--muted);
+}
+#npu-cockpit-root button[aria-pressed="true"] {
+  color: var(--blue);
+  background: var(--surface);
+  box-shadow: 0 1px 4px #0a234121;
+}
+#npu-cockpit-root #npu-enable {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  padding-left: 0;
+}
+#npu-enable i {
+  width: 30px;
+  border-radius: 16px;
+  background: var(--muted);
+  padding: 3px;
+}
+#npu-enable i:before {
+  content: "";
+  display: block;
+  width: 13px;
+  height: 13px;
+  background: white;
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+#npu-enable[aria-checked="true"] i {
+  background: var(--green);
+}
+#npu-enable[aria-checked="true"] i:before {
+  transform: translateX(11px);
+}
+#npu-cockpit-root .kpis,
+#npu-cockpit-root .plots,
+#npu-cockpit-root .matrix {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+#npu-cockpit-root .kpis h2 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+#npu-cockpit-root .value {
+  color: var(--ink);
+  font-weight: 620;
+  font-size: clamp(24px, 2.4vw, 38px);
+  letter-spacing: -1px;
+  line-height: 1.35;
+  margin: 4px 0;
+}
+#npu-cockpit-root .value small {
+  font-size: 14px;
+  letter-spacing: 0;
+}
+#npu-cockpit-root .npu-bar {
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--border);
+  margin: 9px 0;
+}
+#npu-cockpit-root .npu-bar i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transition: width 0.4s;
+}
+#npu-cockpit-root .plots {
+  grid-template-columns: 1.1fr 1fr;
+}
+#npu-cockpit-root .diagram {
+  background: radial-gradient(var(--border) 0.85px, transparent 1px) 0 0/14px 14px;
+  margin-top: 10px;
+}
+#npu-cockpit-root :is(.trend, .diagram) svg {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  overflow: visible;
+  font-size: 12px;
+}
+#npu-cockpit-root .diagram text {
+  font-weight: 600;
+  fill: currentColor;
+  text-anchor: middle;
+}
+#npu-cockpit-root :is(.trend text, .diagram .caption) {
+  font-size: 11.5px;
+  font-weight: 450;
+  fill: var(--muted);
+}
+#npu-cockpit-root .diagram rect {
+  fill: var(--surface);
+  stroke: var(--border);
+}
+#npu-cockpit-root [data-client] {
+  cursor: pointer;
+}
+#npu-cockpit-root .diagram :is(.picked, :hover, :focus-visible) > rect {
+  stroke: var(--blue);
+  stroke-width: 2;
+}
+#npu-cockpit-root .wire,
+#npu-cockpit-root .stream {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-opacity: 0.24;
+}
+#npu-cockpit-root .stream {
+  stroke-dasharray: 5 15;
+  stroke-linecap: round;
+  stroke-opacity: 1;
+  animation: npu-stream linear infinite;
+}
+@keyframes npu-stream {
+  to {
+    stroke-dashoffset: -60;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #npu-cockpit-root .stream {
+    animation: none;
+  }
+}
+#npu-cockpit-root .gridline {
+  stroke: var(--border);
+  stroke-dasharray: 4 4;
+}
+#npu-cockpit-root .trend .npu-row {
+  font-size: 12px;
+  margin: 18px 0 6px;
+}
+#npu-cockpit-root .matrix {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+#npu-cockpit-root :is(.matrix, .radios) > div {
+  background: var(--shade);
+  border-radius: 7px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+#npu-cockpit-root .matrix > div > div:first-of-type {
+  color: var(--ink);
+  margin-top: 5px;
+}
+#npu-cockpit-root .radios > div {
+  flex: auto;
+  margin-top: 12px;
+}
+#npu-cockpit-root .radios small {
+  float: right;
+}
+#npu-cockpit-root .npu-scroll {
+  overflow: auto;
+  max-height: 520px;
+  margin-top: 12px;
+}
+#npu-cockpit-root table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: nowrap;
+  background: transparent;
+  color: var(--ink);
+}
+#npu-cockpit-root :is(td, th) {
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+#npu-cockpit-root th {
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+  background: var(--shade);
+}
+#npu-cockpit-root :is(td, th):nth-child(n + 6) {
+  text-align: right;
+}
+#npu-cockpit-root td small {
+  margin-left: 6px;
+}
+#npu-cockpit-root tbody tr:hover {
+  background: var(--shade);
+}
+#npu-cockpit-root dialog {
+  color: var(--ink);
+  padding: 24px;
+  max-width: min(92vw, 390px);
+}
+#npu-cockpit-root dialog::backdrop {
+  background: #05162688;
+}
+#npu-cockpit-root dialog label {
+  display: grid;
+  margin-bottom: 12px;
+}
+#npu-cockpit-root dialog .tools {
+  justify-content: flex-end;
+}
+#npu-cockpit-root button[type="submit"] {
+  background: var(--blue);
+  color: var(--surface);
+}
+@media (max-width: 1150px) {
+  #npu-cockpit-root .matrix {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #npu-cockpit-root .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #npu-cockpit-root .plots {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 650px) {
+  #npu-cockpit-root .npu-wrap,
+  #npu-cockpit-root .npu-panel {
+    padding: 10px;
+  }
+  #npu-cockpit-root :is(.npu-wrap, .kpis, .plots, .tools) {
+    gap: 7px;
+  }
+  #npu-cockpit-root .matrix {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #npu-cockpit-root .brand {
+    gap: 6px;
+  }
+  #npu-device {
+    width: 100%;
+  }
+  #npu-cockpit-root .value {
+    font-size: 21px;
+  }
+  #npu-cockpit-root .value small {
+    font-size: 11px;
+  }
+  #npu-cockpit-root .diagram {
+    overflow-x: auto;
+  }
+  #npu-cockpit-root .diagram svg {
+    font-size: 14px;
+  }
+  #npu-cockpit-root .diagram .caption {
+    font-size: 13px;
+  }
+  #npu-cockpit-root .kpis .npu-panel {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  #npu-cockpit-root input {
+    width: 145px;
+  }
+}

@@ -1,0 +1,466 @@
+#include "webui.h"
+#include <glob.h>
+#include <sys/mman.h>
+#include <sys/utsname.h>
+
+#define PHY "/sys/kernel/debug/ieee80211/"
+#define RESERVED DT "reserved-memory/"
+#define FIRMWARE "en7581_MT7916_npu_rv32.bin"
+
+static size_t load(const char *path, void *buf, size_t cap) {
+    int fd = open(path, O_RDONLY);
+    ssize_t n = fd < 0 ? 0 : read(fd, buf, cap - 1);
+    if (fd >= 0)
+        close(fd);
+    if (n < 0)
+        n = 0;
+    ((char *)buf)[n] = 0;
+    return n;
+}
+
+static void string_file(FILE *out, const char *path) {
+    char value[256];
+    load(path, value, sizeof(value));
+    value[strcspn(value, "\r\n")] = 0;
+    quote(out, value);
+}
+
+static void number(FILE *out, const char *path) {
+    char buf[64], *end;
+    load(path, buf, sizeof(buf));
+    long value = strtol(buf, &end, 10);
+    if (end == buf)
+        fputs("null", out);
+    else
+        fprintf(out, "%ld", value);
+}
+
+static void ppe(FILE *out) {
+    fputs("\"offload_enable\":", out);
+    number(out, PPE "offload_enable");
+    fputs(",\"offload_min_pkts\":", out);
+    number(out, PPE "offload_min_pkts");
+}
+void settings(FILE *out) {
+    fputs("{\"ok\":true,", out);
+    ppe(out);
+    fputc('}', out);
+}
+
+static counter cells(uint32_t *data, int n) {
+    counter value = 0;
+    for (int i = 0; i < n; i++)
+        value = value << 32 | ntohl(data[i]);
+    return value;
+}
+
+static void reserved(FILE *out) {
+    glob_t paths = {0};
+    glob(RESERVED "*/reg", 0, NULL, &paths);
+    uint32_t cell[2];
+    int a = load(RESERVED "#address-cells", cell, sizeof(cell)) == 4 && ntohl(cell[0]) == 1 ? 1 : 2;
+    int s = load(RESERVED "#size-cells", cell, sizeof(cell)) == 4 && ntohl(cell[0]) == 1 ? 1 : 2;
+    bool comma = false;
+    for (size_t i = 0; i < paths.gl_pathc; i++) {
+        char *path = paths.gl_pathv[i];
+        uint32_t reg[33];
+        int n = load(path, reg, sizeof(reg)) / 4;
+        *strrchr(path, '/') = 0;
+        for (int j = 0; j + a + s <= n; j += a + s) {
+            if (comma)
+                fputc(',', out);
+            comma = true;
+            fputs("{\"name\":", out);
+            quote(out, strrchr(path, '/') + 1);
+            fprintf(out, ",\"address\":\"0x%llx\",\"size\":%llu}", cells(reg + j, a),
+                    cells(reg + j + a, s));
+        }
+    }
+    globfree(&paths);
+}
+
+static void config(FILE *out) {
+    char key[64], value[80];
+    unsigned hi[2] = {0};
+    FILE *f = fopen(PPE "config", "r");
+    if (!f)
+        return;
+    while (fscanf(f, "%63s %79s", key, value) == 2) {
+        int wan = !strncmp(key, "wan", 3);
+        if (strstr(key, "_mac_h"))
+            hi[wan] = strtoul(value, NULL, 0);
+        if (strstr(key, "_mac_lmin")) {
+            unsigned lo = strtoul(value, NULL, 0), h = hi[wan];
+            fprintf(out, ",\"%s_mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\"", wan ? "wan" : "lan",
+                    h >> 16 & 255, h >> 8 & 255, h & 255, lo >> 16 & 255, lo >> 8 & 255, lo & 255);
+        }
+        if (!strcmp(key, "gdm1_fwd") || !strcmp(key, "gdm4_fwd") || !strcmp(key, "lan_mac") ||
+            !strcmp(key, "wan_mac")) {
+            fprintf(out, ",\"%s\":", key);
+            quote(out, value);
+        }
+    }
+    fclose(f);
+}
+
+static void radios(FILE *out, bool full) {
+    glob_t list = {0};
+    glob("/sys/class/ieee80211/phy*", 0, NULL, &list);
+    glob(PHY "phy*", list.gl_pathc ? GLOB_APPEND : 0, NULL, &list);
+    unsigned seen = 0;
+    fputc('[', out);
+    for (size_t i = 0; i < list.gl_pathc; i++) {
+        const char *name = strrchr(list.gl_pathv[i], '/') + 1;
+        unsigned id;
+        if (sscanf(name, "phy%u", &id) != 1 || id >= 32 || (seen & (1u << id)))
+            continue;
+        if (seen)
+            fputc(',', out);
+        seen |= 1u << id;
+        fprintf(out, "{\"name\":\"phy%u\"", id);
+        if (full) {
+            char path[256], buf[1024];
+            const char *files[] = {"channel",   "band",     "width",  "aqm",
+                                   "rx_queues", "stations", "chanctx"};
+            for (size_t j = 0; j < COUNT(files); j++) {
+                snprintf(path, sizeof(path), PHY "phy%u/%s", id, files[j]);
+                if (!load(path, buf, sizeof(buf))) {
+                    snprintf(path, sizeof(path), PHY "phy%u/mt76/%s", id, files[j]);
+                    if (!load(path, buf, sizeof(buf)))
+                        continue;
+                }
+                size_t length = strlen(buf);
+                if (length && buf[length - 1] == '\n')
+                    buf[length - 1] = 0;
+                fprintf(out, ",\"%s\":", files[j]);
+                quote(out, buf);
+                if (!strcmp(files[j], "chanctx")) {
+                    char *freq = strstr(buf, "channel");
+                    unsigned mhz;
+                    if (freq && sscanf(freq, "channel%*[: ]%u", &mhz) == 1 && mhz >= 2400)
+                        fprintf(out, ",\"frequency_mhz\":%u", mhz);
+                }
+                if (!strcmp(files[j], "aqm")) {
+                    char *limit = strstr(buf, "fq_overlimit "),
+                         *mem = strstr(buf, "fq_overmemory ");
+                    if (limit && mem)
+                        fprintf(out, ",\"aqm_drops\":%lu",
+                                strtoul(limit + 13, NULL, 10) + strtoul(mem + 14, NULL, 10));
+                }
+                if (!strcmp(files[j], "stations") && isdigit((unsigned char)*buf) &&
+                    strspn(buf, "0123456789") == strlen(buf))
+                    fprintf(out, ",\"clients\":%lu", strtoul(buf, NULL, 10));
+            }
+            snprintf(path, sizeof(path), PHY "phy%u/netdev:*/stations", id);
+            glob_t dirs = {0};
+            glob(path, 0, NULL, &dirs);
+            if (dirs.gl_pathc) {
+                unsigned clients = 0;
+                for (size_t j = 0; j < dirs.gl_pathc; j++) {
+                    glob_t stations = {0};
+                    snprintf(path, sizeof(path), "%s/*", dirs.gl_pathv[j]);
+                    glob(path, 0, NULL, &stations);
+                    clients += stations.gl_pathc;
+                    globfree(&stations);
+                }
+                fprintf(out, ",\"station_count\":%u", clients);
+            }
+            globfree(&dirs);
+        }
+        fputc('}', out);
+    }
+    globfree(&list);
+    fputc(']', out);
+}
+
+static const char *soc = "Airoha";
+static volatile uint32_t *fe, *qdma[2];
+static void *map_region(int fd, unsigned addr, size_t length) {
+    void *base = mmap(NULL, length, PROT_READ, MAP_SHARED, fd, addr);
+    return base == MAP_FAILED ? NULL : base;
+}
+
+static void sample(FILE *out);
+void init_hardware(void) {
+    init_ports();
+    char compatible[512];
+    size_t len = load(DT "compatible", compatible, sizeof(compatible));
+    if (memmem(compatible, len, "7581", 4))
+        soc = "AN7581";
+    else if (memmem(compatible, len, "7583", 4))
+        soc = "AN7583";
+    // Match the live DT before touching MMIO. an7581.dtsi declares 0x2800 FE bytes.
+    uint32_t reg[13];
+    if (load(DT "soc/ethernet@1fb50000/reg", reg, sizeof(reg)) >= 48 &&
+        cells(reg, 2) == 0x1fb50000 && cells(reg + 2, 2) >= 0x2800 && strcmp(soc, "Airoha")) {
+        int fd = open("/dev/mem", O_RDONLY | O_SYNC);
+        if (fd >= 0) {
+            fe = map_region(fd, 0x1fb50000, 0x4000);
+            for (int i = 0; i < 2; i++) {
+                unsigned base = 0x1fb54000 + i * 0x2000;
+                if (cells(reg + 4 + i * 4, 2) == base && cells(reg + 6 + i * 4, 2) >= 0x2000)
+                    qdma[i] = map_region(fd, base, 0x2000);
+            }
+            close(fd);
+        }
+    }
+    FILE *sink = fopen("/dev/null", "w");
+    if (sink) {
+        sample(sink);
+        fclose(sink);
+    }
+}
+
+void status(FILE *out, const char *auth) {
+    struct utsname uts;
+    uname(&uts);
+    struct timespec up;
+    clock_gettime(CLOCK_BOOTTIME, &up);
+    unsigned cores = 0, irqs[8] = {0};
+    char line[512];
+    FILE *irq = fopen("/proc/interrupts", "r");
+    if (irq) {
+        while (fgets(line, sizeof(line), irq))
+            if (cores < COUNT(irqs) && strstr(line, "airoha-npu-wdt"))
+                irqs[cores++] = strtoul(line, NULL, 10);
+        fclose(irq);
+    }
+    fprintf(out, "{\"soc\":\"%s\",\"model\":", soc);
+    string_file(out, DT "model");
+    fputs(",\"hostname\":", out);
+    string_file(out, "/proc/sys/kernel/hostname");
+    fputs(",\"kernel\":", out);
+    quote(out, uts.release);
+    fprintf(out, ",\"uptime\":%ld,\"npu\":%s,\"wdt_cores\":%u,\"firmware\":", up.tv_sec,
+            access("/sys/module/airoha_npu", F_OK) ? "false" : "true", cores);
+    const char *sha = getenv("NPU_SHA256");
+    quote(out, sha ? FIRMWARE : "");
+    fputs(",\"sha256\":", out);
+    quote(out, sha ? sha : "");
+    fputs(",\"rv32\":[", out);
+    for (size_t i = 0; i < COUNT(irqs); i++)
+        fprintf(out, "%s{\"core\":%zu,\"watchdog_registered\":%s,\"irq\":%u}", i ? "," : "", i,
+                i < cores ? "true" : "false", irqs[i]);
+    fputs("],\"reserved\":[", out);
+    reserved(out);
+    fputs("],\"cpu_khz\":", out);
+    number(out, "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
+    glob_t zones = {0};
+    glob("/sys/class/thermal/thermal_zone*/temp", 0, NULL, &zones);
+    fputs(",\"temp_mc\":", out);
+    if (zones.gl_pathc)
+        number(out, zones.gl_pathv[0]);
+    else
+        fputs("null", out);
+    globfree(&zones);
+    fputs(",\"radios\":", out);
+    radios(out, false);
+    fputc(',', out);
+    ppe(out);
+    config(out);
+    router_info(out, auth);
+    fputc('}', out);
+}
+
+static void cpu(FILE *out) {
+    static struct ticks {
+        counter total, idle, soft;
+    } old[17];
+    FILE *f = fopen("/proc/stat", "r");
+    char line[512];
+    size_t i = 0;
+    fputs(",\"cpu\":[", out);
+    while (f && i < COUNT(old) && fgets(line, sizeof(line), f) && !strncmp(line, "cpu", 3)) {
+        counter v[8] = {0};
+        if (sscanf(line, "%*s %llu %llu %llu %llu %llu %llu %llu %llu", v, v + 1, v + 2, v + 3,
+                   v + 4, v + 5, v + 6, v + 7) < 7)
+            break;
+        struct ticks cur = {.idle = v[3] + v[4], .soft = v[6]};
+        for (size_t j = 0; j < COUNT(v); j++)
+            cur.total += v[j];
+        counter elapsed = delta(cur.total, old[i].total);
+        double scale = elapsed ? 100.0 / elapsed : 0;
+        fprintf(out, "%s{\"busy\":%.2f,\"softirq\":%.2f}", i ? "," : "",
+                delta(elapsed, delta(cur.idle, old[i].idle)) * scale,
+                delta(cur.soft, old[i].soft) * scale);
+        old[i++] = cur;
+    }
+    if (f)
+        fclose(f);
+    fputs("],\"memory_mb\":{", out);
+    f = fopen("/proc/meminfo", "r");
+    bool comma = false;
+    while (f && fgets(line, sizeof(line), f)) {
+        char key[32];
+        unsigned long kb;
+        if (sscanf(line, "%31[^:]: %lu", key, &kb) == 2 &&
+            (!strcmp(key, "MemTotal") || !strcmp(key, "MemFree") || !strcmp(key, "MemAvailable"))) {
+            fprintf(out, "%s\"%s\":%.2f", comma ? "," : "", key, kb / 1024.0);
+            comma = true;
+        }
+    }
+    if (f)
+        fclose(f);
+    fputc('}', out);
+}
+
+static uint32_t reg(volatile uint32_t *base, unsigned offset) { return base[offset / 4]; }
+
+// REG_FE_GDM_{TX,RX}_OK_{PKT,BYTE}_CNT_{L,H} in airoha_regs.h.
+static counter pair(volatile uint32_t *base, unsigned low, unsigned high) {
+    uint32_t h, l;
+    do {
+        h = reg(base, high);
+        l = reg(base, low);
+    } while (h != reg(base, high));
+    return (counter)h << 32 | l;
+}
+
+static void buffers(FILE *out) {
+    // LuCI read_fe: queue, discard, shared pages and LMGR free/min registers
+    // have no symbolic definitions in airoha_regs.h. P7 counts recycled frames.
+    unsigned pages = reg(fe, 0x104);
+    fprintf(out, ",\"pse\":{\"used\":%u,\"free\":%u,\"max\":%u,\"ports\":[", pages >> 16,
+            pages & 0x7fff, reg(fe, 0x8c) & 0x7fff);
+    for (int i = 0; i < 10; i++) {
+        unsigned q = reg(fe, 0x150 + i * 4);
+        fprintf(out, "%s{\"iq\":%u,\"oq\":%u,\"drops\":", i ? "," : "", q >> 16, q & 65535);
+        if (i == 7)
+            fputs("null", out);
+        else
+            fprintf(out, "%u", reg(fe, 0x120 + i * 4));
+        fputc('}', out);
+    }
+    fputs("]},\"qdma\":[", out);
+    for (int i = 0; i < 2; i++) {
+        if (i)
+            fputc(',', out);
+        volatile uint32_t *q = qdma[i];
+        if (!q) {
+            fputs("null", out);
+            continue;
+        }
+        unsigned total = reg(q, 0x1000) & 0x1ffff, free_desc = reg(q, 0x10f0) & 65535,
+                 cfg = reg(q, 0x10a0);
+        fprintf(out,
+                "{\"total\":%u,\"free\":%u,\"used\":%u,\"min_free\":%u,\"wred\":%s,\"congestion_"
+                "config\":%u,\"drop_enabled\":%s,\"queue_drops\":[",
+                total, free_desc, total > free_desc ? total - free_desc : 0, reg(q, 0x110c) & 65535,
+                cfg & (1u << 28) ? "true" : "false", cfg, cfg >> 31 ? "true" : "false");
+        // REG_CNTR_CFG/VAL. Source 5 is the SQM TX drop event. Read only
+        // counters already assigned by the driver, preserving its selectors.
+        bool comma = false;
+        for (unsigned slot = 0; slot < 32; slot++) {
+            unsigned selector = reg(q, 0x400 + 8 * slot);
+            if (!(selector & (1u << 31)) || ((selector >> 24) & 15) != 5)
+                continue;
+            fprintf(out, "%s{\"slot\":%u,\"queue\":%u,\"all_queues\":%s,\"drops\":%u}",
+                    comma ? "," : "", slot, selector & 7, selector & (1u << 29) ? "true" : "false",
+                    reg(q, 0x404 + 8 * slot));
+            comma = true;
+        }
+        fputs("]}", out);
+    }
+    fputc(']', out);
+}
+
+struct traffic {
+    counter tx, rx, tx_bytes, rx_bytes;
+};
+static struct traffic gdm[4];
+static counter last_ms, last_bytes, last_packets;
+static void sample(FILE *out) {
+    counter ms = now_ms();
+    double dt = last_ms ? ms - last_ms : 0;
+    double mbps = dt ? 0.008 / dt : 0, kpps = dt ? 1 / dt : 0;
+    last_ms = ms;
+    fprintf(out, "{\"timestamp_ms\":%llu,\"mmio\":%s,\"ppe\":{", ms, fe ? "true" : "false");
+    FILE *stats = fopen(PPE "stats", "r");
+    char key[64];
+    counter value, bytes = 0, packets = 0;
+    bool comma = false;
+    while (stats && fscanf(stats, "%63s %llu", key, &value) == 2) {
+        if (!strcmp(key, "hw_bytes"))
+            bytes = value;
+        if (!strcmp(key, "hw_packets"))
+            packets = value;
+        if (comma)
+            fputc(',', out);
+        quote(out, key);
+        fprintf(out, ":%llu", value);
+        comma = true;
+    }
+    bool have_stats = stats != NULL;
+    if (stats)
+        fclose(stats);
+    fputs("},\"gdm\":[", out);
+    struct traffic sum = {0};
+    const unsigned bases[] = {0x500, 0x1500, 0x1100, 0x2500};
+    for (size_t i = 0; fe && i < COUNT(bases); i++) {
+        volatile uint32_t *g = fe + bases[i] / 4;
+        struct traffic cur = {pair(g, 0x104, 0x280), pair(g, 0x148, 0x290), pair(g, 0x10c, 0x284),
+                              pair(g, 0x15c, 0x294)};
+        counter tx = delta(cur.tx, gdm[i].tx), rx = delta(cur.rx, gdm[i].rx);
+        counter tb = delta(cur.tx_bytes, gdm[i].tx_bytes),
+                rb = delta(cur.rx_bytes, gdm[i].rx_bytes);
+        sum.tx += tx;
+        sum.rx += rx;
+        sum.tx_bytes += tb;
+        sum.rx_bytes += rb;
+        counter drops =
+            (counter)reg(g, 0x14c) + reg(g, 0x150) + reg(g, 0x154) + reg(g, 0x158) + reg(g, 0x168);
+        fprintf(
+            out,
+            "%s{\"tx\":%llu,\"rx\":%llu,\"tx_bytes\":%llu,\"rx_bytes\":%llu,\"tx_drop\":%u,\"rx_"
+            "drop\":%llu,\"tx_mbps\":%.4f,\"rx_mbps\":%.4f,\"tx_kpps\":%.4f,\"rx_kpps\":%.4f}",
+            i ? "," : "", cur.tx, cur.rx, cur.tx_bytes, cur.rx_bytes, reg(g, 0x118), drops,
+            tb * mbps, rb * mbps, tx * kpps, rx * kpps);
+        gdm[i] = cur;
+    }
+    // Count forwarded packets once across ingress and egress GDM ports.
+    double total = (sum.tx_bytes > sum.rx_bytes ? sum.tx_bytes : sum.rx_bytes) * mbps;
+    double hw = delta(bytes, last_bytes) * mbps;
+    fprintf(out,
+            "],\"mbps\":%.4f,\"kpps\":%.4f,\"hw_mbps\":%.4f,\"hw_kpps\":%.4f,\"ratio\":", total,
+            (sum.tx > sum.rx ? sum.tx : sum.rx) * kpps, hw, delta(packets, last_packets) * kpps);
+    if (total && have_stats)
+        fprintf(out, "%.2f", hw >= total ? 100 : 100 * hw / total);
+    else
+        fputs("null", out);
+    last_bytes = bytes;
+    last_packets = packets;
+    if (fe)
+        buffers(out);
+    cpu(out);
+    fputs(",\"radios\":", out);
+    radios(out, true);
+    fputc('}', out);
+}
+
+void telemetry(FILE *out) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static char *snapshot;
+    static size_t length;
+    pthread_mutex_lock(&lock);
+    if (!snapshot || now_ms() - last_ms >= 1000) {
+        char *next = NULL;
+        size_t size = 0;
+        FILE *stream = open_memstream(&next, &size);
+        if (stream) {
+            sample(stream);
+            bool failed = ferror(stream);
+            if (fclose(stream) == 0 && !failed) {
+                free(snapshot);
+                snapshot = next;
+                length = size;
+            } else {
+                free(next);
+            }
+        }
+    }
+    if (snapshot)
+        fwrite(snapshot, 1, length, out);
+    else
+        fputs("{}", out);
+    pthread_mutex_unlock(&lock);
+}

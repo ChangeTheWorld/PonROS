@@ -1,0 +1,52 @@
+#pragma once
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+
+#define PPE "/sys/kernel/debug/ppe/"
+#define DT "/proc/device-tree/"
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+typedef unsigned long long counter;
+static inline counter now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (counter)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static inline counter delta(counter current, counter old) {
+    return current >= old ? current - old : 0;
+}
+static inline void quote(FILE *out, const char *s) {
+    fputc('"', out);
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p < 32)
+            fprintf(out, "\\u%04x", *p);
+        else {
+            if (*p == '"' || *p == '\\')
+                fputc('\\', out);
+            fputc(*p, out);
+        }
+    }
+    fputc('"', out);
+}
+void init_hardware(void);
+void init_ports(void);
+void status(FILE *, const char *);
+void telemetry(FILE *);
+void flows(FILE *, const char *);
+void settings(FILE *);
+bool authorize(const char *);
+void router_info(FILE *, const char *);
+void refresh_clients(const char *);
+void client_info(FILE *, const char *, const char *);
