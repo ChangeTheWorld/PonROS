@@ -169,20 +169,20 @@ body.npu-standalone #npu-cockpit-root {
   background: var(--surface);
   box-shadow: 0 1px 4px #0a234121;
 }
-#npu-cockpit-root #npu-enable {
+#npu-cockpit-root [role="switch"] {
   display: flex;
   align-items: center;
   gap: 8px;
   border: none;
   padding-left: 0;
 }
-#npu-enable i {
+#npu-cockpit-root [role="switch"] i {
   width: 30px;
   border-radius: 16px;
   background: var(--muted);
   padding: 3px;
 }
-#npu-enable i:before {
+#npu-cockpit-root [role="switch"] i:before {
   content: "";
   display: block;
   width: 13px;
@@ -191,10 +191,10 @@ body.npu-standalone #npu-cockpit-root {
   border-radius: 50%;
   transition: transform 0.2s;
 }
-#npu-enable[aria-checked="true"] i {
+#npu-cockpit-root [role="switch"][aria-checked="true"] i {
   background: var(--green);
 }
-#npu-enable[aria-checked="true"] i:before {
+#npu-cockpit-root [role="switch"][aria-checked="true"] i:before {
   transform: translateX(11px);
 }
 #npu-cockpit-root .kpis,

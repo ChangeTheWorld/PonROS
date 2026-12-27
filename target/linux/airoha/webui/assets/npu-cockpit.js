@@ -47,6 +47,7 @@
  ${standalone ? '<a href="/webfig/">Open WebFig ↗</a>' : '<a class="d-lg-none" href="#WebFig">Open WebFig</a>'}</div></div>
  <div class="npu-panel controls"><div id="npu-system"></div><div class="tools">
  <button id="npu-enable" role="switch" aria-checked="false" disabled><i></i>PPE Hardware Offload</button>
+ <button id="npu-wifi-enable" role="switch" aria-checked="false" disabled><i></i>Wi-Fi Offload</button>
  <label>Min Pkts <select id="npu-min" disabled>${[1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1000].map((n) => `<option>${n}</option>`).join("")}</select></label>
  <button id="npu-flush" disabled>Flush Flow Table</button></div></div>
  <div id="npu-message" role="alert"></div>
@@ -73,6 +74,8 @@
     };
     $("#npu-search").oninput = table;
     $("#npu-enable").onclick = () => control({ action: "set_offload", enabled: !status.offload_enable });
+    $("#npu-wifi-enable").onclick = () =>
+      control({ action: "set_wifi_offload", enabled: !status.wifi_offload_enable });
     $("#npu-flush").onclick = () => control({ action: "flush" });
     $("#npu-min").onchange = (e) => control({ action: "set_min_pkts", value: Number(e.target.value) });
     $(".clear").onclick = () => select("");
@@ -126,6 +129,8 @@
     const min = $("#npu-min");
     $("#npu-enable").setAttribute("aria-checked", String(!!enabled));
     $("#npu-enable").disabled = $("#npu-flush").disabled = busy || enabled == null;
+    $("#npu-wifi-enable").setAttribute("aria-checked", String(!!status.wifi_offload_enable));
+    $("#npu-wifi-enable").disabled = busy || status.wifi_offload_enable == null;
     min.disabled = busy || status.offload_min_pkts == null;
     if (status.offload_min_pkts != null) {
       const v = String(status.offload_min_pkts);
@@ -246,7 +251,7 @@
         "PPE bound flows",
         fmt(p.bound_flows, 0),
         "BND",
-        `IPv4 ${fmt(p.ipv4_flows, 0)} · IPv6 ${fmt(p.ipv6_flows, 0)} · Wi-Fi ${fmt(flows.wifi, 0)}`,
+        `IPv4 ${fmt(p.ipv4_flows, 0)} · IPv6 ${fmt(p.ipv6_flows, 0)} · Wi-Fi ${fmt(p.wifi_flows ?? flows.wifi, 0)}`,
         `+${fmt(p.offload_adds, 0)} adds · −${fmt(p.offload_dels, 0)} dels · <span class="${p.offload_errs ? "rose" : ""}">${fmt(p.offload_errs, 0)} errors</span>`,
         pct(p.bound_flows, p.bound_flows + flows.unbound),
       ),
@@ -304,6 +309,8 @@
     const compact = matchMedia("(max-width: 650px)").matches;
     const soc = mode === "soc",
       t = data;
+    const wifiActive = (t.ppe?.wifi_flows ?? flows.wifi) > 0;
+    const hasWifi = wifiActive || t.radios?.length;
     const clients = new Map();
     for (const f of flows.entries) {
       const key = client(f);
@@ -313,7 +320,7 @@
       const item = clients.get(key),
         rate = f.rate_bps / 1e6;
       item.rate += rate;
-      item.paths[f.state !== "BND" ? 2 : f.band || f.egress === "Wi-Fi" ? 1 : 0] += rate;
+      item.paths[f.state !== "BND" ? 2 : f.wifi ?? (f.band || f.egress === "Wi-Fi") ? 1 : 0] += rate;
     }
     const activeClients = [...clients.values()]
       .sort((a, b) => Number(b.key === selected) - Number(a.key === selected) || b.rate - a.rate)
@@ -338,15 +345,23 @@
         ]
       : [
           ["PPE fast path", mbps(lanes[0])],
-          ["Wi-Fi NPU", t.radios?.length ? mbps(lanes[1]) : "No radio"],
+          ["Wi-Fi NPU", hasWifi ? mbps(lanes[1]) : "No radio"],
           ["CPU slow path", mbps(lanes[2])],
         ];
+    const wifiPort = flows.entries.find(
+      (f) => f.wifi && (f.pse_port === "GDM3" || f.pse_port === "CDM4"),
+    )?.pse_port;
+    const wifiNode = wifiPort === "CDM4"
+      ? ["CDM4", "P7 · Wi-Fi"]
+      : wifiPort === "GDM3"
+        ? ["GDM3", "P3 · WED Wi-Fi"]
+        : ["Wi-Fi NPU", wifiActive ? mbps(lanes[1]) : "Idle"];
     const right = soc
       ? [
           ["CDM1", "P0"],
           ["CPU", fmt(t.cpu?.[0]?.busy) + "% load"],
           ["CDM2", "P5"],
-          ...(t.radios?.length ? [["CDM4", "P7 · Wi-Fi"]] : []),
+          ...(hasWifi ? [wifiNode] : []),
         ]
       : activeClients.map((c) => [c.label, mbps(c.rate), c.key]);
     const colors = soc ? ["green", "blue", "blue"] : ["green", "blue", "amber"];
@@ -364,7 +379,7 @@
     }
     left.forEach((l, i) =>
       center.forEach((_, j) => {
-        if (soc && j === 2 && !t.radios?.length) return;
+        if (soc && j === 2 && !hasWifi) return;
         const chosen = clients.get(selected);
         link(
           144,
@@ -400,9 +415,10 @@
     [left, center, right].forEach((list, col) =>
       list.forEach(([label, sub, key], i) => {
         const clickable = !soc && col === 2 && key;
+        const highlight = wifiActive && (soc ? col === 2 && i === 3 : col === 1 && i === 1);
         const full = String(label);
         nodes.push(
-          `<g transform="translate(${col * step} ${y(i, list.length) - 23})" class="${col === 1 ? colors[i] : ""} ${clickable && key === selected ? "picked" : ""}" ${clickable ? `role="button" tabindex="0" data-client="${esc(key)}"` : ""}><title>${esc(full)}</title><rect x="1" y="1" rx="7" width="142" height="44"/><text x="72" y="19">${esc(full.length > 17 ? full.slice(0, 16) + "…" : full)}</text><text class="caption" x="72" y="35">${esc(sub)}</text></g>`,
+          `<g transform="translate(${col * step} ${y(i, list.length) - 23})" class="${col === 1 ? colors[i] : ""} ${highlight || (clickable && key === selected) ? "picked" : ""}" ${clickable ? `role="button" tabindex="0" data-client="${esc(key)}"` : ""}><title>${esc(full)}</title><rect x="1" y="1" rx="7" width="142" height="44"/><text x="72" y="19">${esc(full.length > 17 ? full.slice(0, 16) + "…" : full)}</text><text class="caption" x="72" y="35">${esc(sub)}</text></g>`,
         );
       }),
     );

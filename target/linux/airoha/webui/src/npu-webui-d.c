@@ -53,7 +53,7 @@ static bool consume(const char **p, const char *token) {
 
 // Only accept one action and its exact typed argument, in either key order.
 static int control(const char *p) {
-    enum { ENABLE = 1, MINIMUM = 2, FLUSH = 3 };
+    enum { ENABLE = 1, MINIMUM = 2, FLUSH = 3, WIFI = 4 };
     int action = 0, arg = 0;
     long value = 1;
     if (!consume(&p, "{"))
@@ -62,6 +62,8 @@ static int control(const char *p) {
         if (!action && consume(&p, "\"action\"") && consume(&p, ":")) {
             if (consume(&p, "\"set_offload\""))
                 action = ENABLE;
+            else if (consume(&p, "\"set_wifi_offload\""))
+                action = WIFI;
             else if (consume(&p, "\"set_min_pkts\""))
                 action = MINIMUM;
             else if (consume(&p, "\"flush\""))
@@ -88,9 +90,10 @@ static int control(const char *p) {
             return 400;
     } while (consume(&p, ","));
     if (!consume(&p, "}") || p[strspn(p, " \r\n\t")] || !action ||
-        arg != (action == FLUSH ? 0 : action))
+        arg != (action == FLUSH ? 0 : action == WIFI ? ENABLE : action))
         return 400;
-    const char *paths[] = {NULL, PPE "offload_enable", PPE "offload_min_pkts", PPE "flush"};
+    const char *paths[] = {NULL, PPE "offload_enable", PPE "offload_min_pkts", PPE "flush",
+                           PPE "wifi_offload_enable"};
     int fd = open(paths[action], O_WRONLY);
     if (fd < 0)
         return 503;

@@ -2,6 +2,7 @@
 
 struct flow {
     unsigned slot, ib1, ib2, etype;
+    bool wifi;
     char orig[112], nat[112], eth[40];
     counter packets, bytes;
     double bps, pps;
@@ -28,6 +29,7 @@ static bool parse_flow(char *line, struct flow *f, uint32_t ms) {
     unsigned s = (f->ib1 >> 28) & 3;
     if ((s != 1 && s != 2) || strcmp(state, s == 2 ? "BND" : "UNB"))
         return false;
+    f->wifi = bound(f) && (strstr(info, " wifi=1") || port(f) == 7 || port(f) == 3);
     if (orig)
         sscanf(orig, " orig=%111s", f->orig);
     if (nat)
@@ -105,7 +107,7 @@ static void scan(void) {
             continue;
         if (bound(&f)) {
             bound_count++;
-            wifi += port(&f) == 7;
+            wifi += f.wifi;
         } else
             unbound++;
         retain(f);
@@ -135,8 +137,6 @@ void init_ports(void) {
 }
 
 static const char *egress(const struct flow *f) {
-    if (port(f) == 7)
-        return "Wi-Fi";
     if (port(f) == 9)
         return *interfaces[6] ? interfaces[6] : "ether1";
     if (port(f) == 1) {
@@ -194,7 +194,14 @@ static void emit(FILE *out, const struct flow *f) {
             : type == 2 ? "Bridge"
                         : "IPv4",
             ports[port(f)], f->ib2 & 31);
-    quote(out, egress(f));
+    if (f->wifi && (port(f) == 7 || port(f) == 3)) {
+        bool wed = port(f) == 3;
+        unsigned band = wed ? f->ib2 & 1 : (f->etype >> 11) & 1;
+        unsigned wcid = wed ? (f->etype >> 6) & 255 : f->etype & 2047;
+        fprintf(out, "\"Wi-Fi %s (WCID %u)\"", band ? "5G" : "2.4G", wcid);
+    } else
+        quote(out, egress(f));
+    fprintf(out, ",\"wifi\":%s", f->wifi ? "true" : "false");
     fputs(",\"src\":", out);
     endpoint(out, src);
     fputs(",\"dst\":", out);

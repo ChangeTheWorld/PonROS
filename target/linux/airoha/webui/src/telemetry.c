@@ -38,6 +38,8 @@ static void number(FILE *out, const char *path) {
 static void ppe(FILE *out) {
     fputs("\"offload_enable\":", out);
     number(out, PPE "offload_enable");
+    fputs(",\"wifi_offload_enable\":", out);
+    number(out, PPE "wifi_offload_enable");
     fputs(",\"offload_min_pkts\":", out);
     number(out, PPE "offload_min_pkts");
 }
