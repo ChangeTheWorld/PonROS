@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Usage: mkramboot-disk.sh OUTPUT DISK_MB PREINIT FLASH_MODULE MAIN_NPK [EXTRA_NPK ...]
+# Usage: mkramboot-disk.sh [--autorun FILE] OUTPUT DISK_MB PREINIT FLASH_MODULE MAIN_NPK [EXTRA_NPK ...]
 set -euo pipefail
 export PATH="$PATH:/usr/sbin:/sbin"
+AUTORUN_SCR=""
+if [[ "${1:-}" == "--autorun" ]]; then
+	AUTORUN_SCR=$2
+	shift 2
+fi
 INITRAMFS_OUT=$1
 DISK_MB=$2
 PREINIT=$3
@@ -72,6 +77,10 @@ for extra in "$@"; do
 done
 
 install -m 0755 ros/files/rc.local "$ROS_ROOT/rw/disk/rc.local"
+if [[ -n "$AUTORUN_SCR" ]]; then
+	[[ -f "$AUTORUN_SCR" ]] || { echo "ERROR: autorun script not found: $AUTORUN_SCR" >&2; exit 1; }
+	install -m 0644 "$AUTORUN_SCR" "$ROS_ROOT/rw/autorun.scr"
+fi
 
 DISK_IMG="$WORK/ros_disk.img"
 truncate -s "${DISK_MB}M" "$DISK_IMG"

@@ -119,4 +119,6 @@ bootm $loadaddr
 ```
 
 启动后检查串口的 ros-preinit 输出和 RouterOS 的 `/interface/ethernet/print`。
-RAMBoot 的运行时配置随重启丢弃。
+默认首次启动通过 `rw/autorun.scr` 自动将系统 identity 设为机型名
+（`HG5585F-CT`），将 `ether2`–`ether4` 加入 `bridge` 并启用 `192.168.9.1/24`
+DHCP 服务；`ether1`（2.5G）默认保留在网桥外供自行配置。RAMBoot 的运行时配置随重启丢弃。

@@ -16,9 +16,15 @@ audit: kernel packages
 kernel.bin: audit
 	cp "$(KERNEL)" "$(PRODUCT)-$@"
 
-initramfs.cpio.xz: audit
+AUTORUN_SCR := $(BUILD_DIR)/autorun.scr
+initramfs.cpio.xz: audit $(ROS_DEFCONF)
 	$(MAKE) -C stage1 OUT="$(BUILD_DIR)"
-	scripts/mkramboot-disk.sh "$(PRODUCT)-$@" $(ROS_DISK_MB) "$(BUILD_DIR)/preinit" \
+	{ \
+		$(if $(ROS_IDENTITY),printf '/system identity set name="%s"\n' "$(ROS_IDENTITY)";) \
+		$(if $(ROS_DEFCONF),cat "$(ROS_DEFCONF)";) \
+	} > "$(AUTORUN_SCR)"
+	scripts/mkramboot-disk.sh $(if $(or $(ROS_IDENTITY),$(ROS_DEFCONF)),--autorun "$(AUTORUN_SCR)") \
+		"$(PRODUCT)-$@" $(ROS_DISK_MB) "$(BUILD_DIR)/preinit" \
 		"$(FLASH_MODULE)" "$(MAIN_NPK)" $(EXTRA_NPKS)
 
 # A board may define Build/sysupgrade after adding persistent storage support.

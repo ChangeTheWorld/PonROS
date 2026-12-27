@@ -42,4 +42,5 @@ SUBTARGET := $(lastword $(subst /, ,$(TARGET)))
 include $(BOARD_DIR)/Makefile
 include $(BOARD_DIR)/$(SUBTARGET)/target.mk
 $(eval $(Device/$(PROFILE)))
+ROS_IDENTITY ?= $(DEVICE_MODEL)$(if $(DEVICE_VARIANT),-$(DEVICE_VARIANT))
 endif
