@@ -1,4 +1,5 @@
-#include "webui.h"
+#include "firmware.h"
+#include <sys/reboot.h>
 #include <semaphore.h>
 #include <signal.h>
 
@@ -90,7 +91,9 @@ static int control(const char *p) {
             return 400;
     } while (consume(&p, ","));
     if (!consume(&p, "}") || p[strspn(p, " \r\n\t")] || !action ||
-        arg != (action == FLUSH ? 0 : action == WIFI ? ENABLE : action))
+        arg != (action == FLUSH  ? 0
+                : action == WIFI ? ENABLE
+                                 : action))
         return 400;
     const char *paths[] = {NULL, PPE "offload_enable", PPE "offload_min_pkts", PPE "flush",
                            PPE "wifi_offload_enable"};
@@ -104,12 +107,13 @@ static int control(const char *p) {
     return ok ? 200 : 503;
 }
 
-static void headers(FILE *out, int code, const char *origin) {
+static const char *response_headers(FILE *out, int code, const char *origin) {
     const char *reason = code == 200   ? "OK"
                          : code == 204 ? "No Content"
                          : code == 401 ? "Unauthorized"
                          : code == 403 ? "Forbidden"
                          : code == 404 ? "Not Found"
+                         : code == 409 ? "Conflict"
                          : code == 503 ? "Service Unavailable"
                                        : "Bad Request";
     fprintf(out,
@@ -122,8 +126,183 @@ static void headers(FILE *out, int code, const char *origin) {
                 "OPTIONS\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n",
                 origin);
     fputs("\r\n", out);
+    return reason;
+}
+
+static void headers(FILE *out, int code, const char *origin) {
+    const char *reason = response_headers(out, code, origin);
     if (code >= 400)
         fprintf(out, "{\"ok\":false,\"error\":\"%s\"}", code == 401 ? "auth_required" : reason);
+}
+
+static pthread_mutex_t firmware_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void *reboot_later(void *ptr) {
+    int lock = (intptr_t)ptr;
+    usleep(1500000);
+    sync();
+    reboot(RB_AUTOBOOT);
+    close(lock);
+    return NULL;
+}
+static const char *upload(int fd, const char *body, size_t have, size_t len) {
+    struct timeval timeout = {.tv_sec = 60};
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)))
+        return "Cannot set upload timeout";
+    const char *tmp = FW_STAGE ".tmp";
+    if (unlink(tmp) && errno != ENOENT)
+        return "Cannot clear temporary upload";
+    int file = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (file < 0)
+        return "Cannot create temporary upload";
+    char buf[16384];
+    const char *error = NULL;
+    while (len) {
+        if (!have) {
+            ssize_t n = recv(fd, buf, len < sizeof(buf) ? len : sizeof(buf), 0);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0) {
+                error = "Incomplete upload";
+                break;
+            }
+            body = buf;
+            have = n;
+        }
+        ssize_t written = write(file, body, have);
+        if (written < 0 && errno == EINTR)
+            continue;
+        if (written <= 0) {
+            error = "Cannot write upload to RAM";
+            break;
+        }
+        body += written;
+        have -= written;
+        len -= written;
+    }
+    if (close(file) && !error)
+        error = "Cannot finish temporary upload";
+    if (!error && rename(tmp, FW_STAGE))
+        error = "Cannot stage upload";
+    if (error)
+        unlink(tmp);
+    return error;
+}
+// A body can still be in flight when authentication or the upgrade lock
+// rejects a request. Send FIN before closing, then drain for a bounded time
+// so unread data cannot turn the HTTP error into a TCP reset.
+static void firmware_reject(FILE *io, int code, const char *origin) {
+    headers(io, code, origin);
+    fflush(io);
+    int fd = fileno(io);
+    shutdown(fd, SHUT_WR);
+    struct timeval timeout = {.tv_usec = 100000};
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)))
+        return;
+    char discard[4096];
+    counter deadline = now_ms() + 150;
+    while (now_ms() < deadline && recv(fd, discard, sizeof(discard), 0) > 0)
+        continue;
+}
+
+static void firmware_post(FILE *io, const char *route, const char *origin, const char *body,
+                          size_t have, size_t len, bool expect) {
+    bool stage = !strcmp(route, "stage");
+    bool upgrade = !strcmp(route, "upgrade") || !strcmp(route, "upgrade?keep_config=0") ||
+                   !strcmp(route, "upgrade?keep_config=1");
+    bool clear = !strcmp(route, "clear");
+    bool flash = !strcmp(route, "flash");
+    bool reset = !strcmp(route, "factory-reset");
+    bool syncing = !strcmp(route, "sync");
+    if (!stage && !upgrade && !flash && !reset && !syncing && !clear) {
+        firmware_reject(io, 404, origin);
+        return;
+    }
+    if (have > len || ((stage || upgrade) ? (!len || len > 64 * 1024 * 1024)
+                       : flash || clear   ? (!len || len > 512)
+                                          : len != 0)) {
+        firmware_reject(io, 400, origin);
+        return;
+    }
+    if (pthread_mutex_trylock(&firmware_mutex)) {
+        firmware_reject(io, 409, origin);
+        return;
+    }
+    int lock = fw_lock();
+    if (lock < 0) {
+        firmware_reject(io, errno == EAGAIN ? 409 : 503, origin);
+        pthread_mutex_unlock(&firmware_mutex);
+        return;
+    }
+    int fd = fileno(io);
+    if (expect && !have && len) {
+        fputs("HTTP/1.1 100 Continue\r\n\r\n", io);
+        fflush(io);
+    }
+    struct fw_info info;
+    const char *error = NULL;
+    char sha[65];
+    bool keep = strcmp(route, "upgrade?keep_config=0") != 0;
+    if (stage || upgrade) {
+        error = upload(fd, body, have, len);
+        if (!error && !fw_inspect(FW_STAGE, NULL, &info)) {
+            error = info.error;
+            unlink(FW_STAGE);
+        }
+        if (!error)
+            strcpy(sha, info.sha256);
+    } else if (flash || clear) {
+        char json[513];
+        memcpy(json, body, have);
+        while (have < len) {
+            ssize_t n = recv(fd, json + have, len - have, 0);
+            if (n <= 0)
+                break;
+            have += n;
+        }
+        json[have] = 0;
+        if (have != len || memchr(json, 0, len) || !fw_options(json, sha, clear ? NULL : &keep))
+            error = "Invalid firmware options";
+        else if (clear && (!fw_inspect(FW_STAGE, NULL, &info) || strcasecmp(info.sha256, sha) ||
+                           unlink(FW_STAGE)))
+            error = "Cannot clear image or staged image changed";
+    } else if (syncing)
+        error = fw_sync();
+    else
+        error = fw_reset();
+    if (!error && (flash || upgrade))
+        error = fw_flash(FW_STAGE, sha, keep);
+    if (error) {
+        response_headers(io, 400, origin);
+        fputs("{\"ok\":false,\"error\":", io);
+        quote(io, error);
+        fputc('}', io);
+    } else {
+        headers(io, 200, origin);
+        if (stage)
+            fw_json(io, &info);
+        else if (clear)
+            fputs("{\"ok\":true}", io);
+        else if (syncing)
+            fw_status(io);
+        else {
+            fputs("{\"ok\":true,\"rebooting\":true", io);
+            if (!reset)
+                fprintf(io, ",\"sha256\":\"%s\"", sha);
+            fputc('}', io);
+            fflush(io);
+            shutdown(fd, SHUT_WR);
+            pthread_t thread;
+            if (!pthread_create(&thread, NULL, reboot_later, (void *)(intptr_t)lock))
+                pthread_detach(thread);
+            else
+                reboot_later((void *)(intptr_t)lock);
+            lock = -1;
+        }
+    }
+    if (lock >= 0)
+        close(lock);
+    pthread_mutex_unlock(&firmware_mutex);
 }
 
 static void request(FILE *io) {
@@ -132,13 +311,13 @@ static void request(FILE *io) {
     int fd = fileno(io);
     while (!end && used < sizeof(buf) - 1) {
         ssize_t n = recv(fd, buf + used, sizeof(buf) - 1 - used, 0);
-        if (n <= 0 || memchr(buf + used, 0, n))
+        if (n <= 0)
             return;
         used += n;
         buf[used] = 0;
-        end = strstr(buf, "\r\n\r\n");
+        end = memmem(buf, used, "\r\n\r\n", 4);
     }
-    if (!end)
+    if (!end || memchr(buf, 0, end - buf))
         goto bad;
     *end = 0;
     char *body = end + 4, *cursor = buf, *route = strsep(&cursor, "\r");
@@ -149,6 +328,7 @@ static void request(FILE *io) {
         goto bad;
     *version = 0;
     const char *host = NULL, *origin = NULL, *auth = NULL, *length = NULL;
+    bool expect = false;
     while (cursor) {
         if (*cursor++ != '\n')
             goto bad;
@@ -168,6 +348,8 @@ static void request(FILE *io) {
             field = &auth;
         else if (!strcasecmp(key, "Content-Length"))
             field = &length;
+        else if (!strcasecmp(key, "Expect"))
+            expect = !strcasecmp(line, "100-continue");
         else if (!strcasecmp(key, "Transfer-Encoding"))
             goto bad;
         if (field) {
@@ -184,7 +366,20 @@ static void request(FILE *io) {
         headers(io, 204, origin);
         return;
     }
-    if (!strcmp(route, "POST /api/control")) {
+    const char prefix[] = "POST /api/firmware/";
+    if (!strcmp(route, "GET /api/firmware")) {
+        headers(io, 200, origin);
+        fw_status(io);
+    } else if (!strncmp(route, prefix, sizeof(prefix) - 1)) {
+        if (!authorize(auth)) {
+            firmware_reject(io, 401, origin);
+            return;
+        }
+        if (length && (!*length || length[strspn(length, "0123456789")]))
+            goto bad;
+        firmware_post(io, route + sizeof(prefix) - 1, origin, body, used - (body - buf),
+                      length ? strtoul(length, NULL, 10) : 0, expect);
+    } else if (!strcmp(route, "POST /api/control")) {
         if (!authorize(auth)) {
             headers(io, 401, origin);
             return;

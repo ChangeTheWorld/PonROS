@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export PATH=/pckg/option/bin:/bin:/sbin
-base=/flash/rw/webui
+base=/flash/ponros/webui
 web=/home/web/webfig
 copy=/ram/webfig
 pidfile=/ram/npu-webui-d.pid
@@ -17,6 +17,11 @@ if ! grep -q " $web " /proc/mounts || ! [ "$copy" -ef "$web" ]; then
     if ! grep -q 'npu-cockpit.js' "$copy/index.html"; then
         echo '<script src="npu-cockpit.js" defer></script>' >> "$copy/index.html"
     fi
+    for ext in css js; do
+        asset="npu-cockpit.$ext"
+        hash=$(sha256sum "$copy/$asset" | cut -c1-12)
+        sed -i "s|$asset\"|$asset?v=$hash\"|g" "$copy"/*.html
+    done
     mount --bind "$copy" "$web"
 fi
 
@@ -30,7 +35,7 @@ if [ -s "$pidfile" ]; then
            fi ;;
     esac
 fi
-firmware=/flash/rw/wifi/firmware/airoha/en7581_MT7916_npu_rv32.bin
+firmware=/flash/ponros/wifi/firmware/airoha/en7581_MT7916_npu_rv32.bin
 if [ -r "$firmware" ]; then
     export NPU_SHA256="$(sha256sum "$firmware" | cut -c1-12)"
 fi

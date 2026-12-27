@@ -60,10 +60,10 @@
  <section class="npu-panel"><div class="npu-row"><div><h2>PPE hardware flows</h2> <small class="counts"></small></div><div class="tools">
  <button class="clear" hidden></button><input id="npu-search" type="search" placeholder="Search flows" aria-label="Search flows">${segments("filter", ["BND only", "All"])}</div></div>
  <div class="npu-scroll"><table><thead><tr>${["State", "Protocol", "Source → Destination", "NAT rewrite", "Egress", "Mbps", "Packets / Bytes"].map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody></tbody></table></div></section>
- <dialog aria-labelledby="npu-auth-title"><form><h2 id="npu-auth-title">RouterOS admin</h2><p role="alert"></p>
+ </div><dialog aria-labelledby="npu-auth-title"><form><h2 id="npu-auth-title">RouterOS admin</h2><p role="alert"></p>
  <label>Username<input name="user" value="admin" autocomplete="username" required></label>
  <label>Password<input type="password" name="password" autocomplete="current-password" autofocus></label>
- <div class="tools"><button type="button">Cancel</button><button type="submit">Sign in & apply</button></div></form></dialog></div>`;
+ <div class="tools"><button type="button">Cancel</button><button type="submit">Sign in & apply</button></div></form></dialog>`;
     $("#npu-poll").onchange = (e) => {
       interval = Number(e.target.value);
       restart();
@@ -93,6 +93,7 @@
     const dialog = $("dialog");
     $("dialog button").onclick = () => dialog.close();
     dialog.onclose = () => {
+      if (dialog.open) return;
       $("form").reset();
       pending = null;
       controls();
@@ -105,7 +106,9 @@
         btoa(
           String.fromCharCode(...new TextEncoder().encode(fields.get("user") + ":" + fields.get("password"))),
         );
-      control(pending);
+      const retry = pending;
+      dialog.close();
+      retry?.();
     };
     render();
   }
@@ -151,12 +154,7 @@
       restart();
     } catch (error) {
       if (error.message === "401" && active) {
-        $("dialog p").textContent = auth
-          ? "Check your RouterOS credentials."
-          : "Sign in to apply this change.";
-        auth = "";
-        pending = action;
-        if (!dialog.open) dialog.showModal();
+        if (!firmware) promptLogin(() => control(action));
       } else {
         dialog.close();
         $("#npu-message").textContent =
@@ -172,6 +170,7 @@
     controller?.abort();
     controller = null;
     if (!active || document.hidden) return;
+    if (firmware) return refreshFirmware();
     if (!interval) {
       $("#npu-live").textContent = "Paused";
       return;
@@ -320,7 +319,7 @@
       const item = clients.get(key),
         rate = f.rate_bps / 1e6;
       item.rate += rate;
-      item.paths[f.state !== "BND" ? 2 : f.wifi ?? (f.band || f.egress === "Wi-Fi") ? 1 : 0] += rate;
+      item.paths[f.state !== "BND" ? 2 : (f.wifi ?? (f.band || f.egress === "Wi-Fi")) ? 1 : 0] += rate;
     }
     const activeClients = [...clients.values()]
       .sort((a, b) => Number(b.key === selected) - Number(a.key === selected) || b.rate - a.rate)
@@ -351,11 +350,12 @@
     const wifiPort = flows.entries.find(
       (f) => f.wifi && (f.pse_port === "GDM3" || f.pse_port === "CDM4"),
     )?.pse_port;
-    const wifiNode = wifiPort === "CDM4"
-      ? ["CDM4", "P7 · Wi-Fi"]
-      : wifiPort === "GDM3"
-        ? ["GDM3", "P3 · WED Wi-Fi"]
-        : ["Wi-Fi NPU", wifiActive ? mbps(lanes[1]) : "Idle"];
+    const wifiNode =
+      wifiPort === "CDM4"
+        ? ["CDM4", "P7 · Wi-Fi"]
+        : wifiPort === "GDM3"
+          ? ["GDM3", "P3 · WED Wi-Fi"]
+          : ["Wi-Fi NPU", wifiActive ? mbps(lanes[1]) : "Idle"];
     const right = soc
       ? [
           ["CDM1", "P0"],
@@ -494,8 +494,281 @@
       `<tr><td colspan="7">${flows.available === false ? "PPE flow table unavailable" : "No matching flows"}</td></tr>`;
   }
 
+  const firmwareHash = "#Firmware";
+  const uploadIcon =
+    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/></svg>';
+  const custom = (route) => route === hash || route === firmwareHash;
+  const firmwareUrl = `http://${location.hostname}:8088/api/firmware`;
+  const mib = (n) => (Number.isFinite(n) ? fmt(n / 1048576) + " MiB" : "—");
+  let firmware = false,
+    working = false,
+    image = null,
+    persistent = false,
+    reconnecting = false;
+
+  function initFirmware() {
+    root.insertAdjacentHTML(
+      "beforeend",
+      `<div id="fw-page" class="npu-wrap" hidden>
+      <div class="titlebar"><div class="brand">${uploadIcon}<strong>Firmware</strong></div>
+      ${standalone ? '<a href="/webfig/">Open WebFig ↗</a>' : '<a class="d-lg-none" href="#WebFig">Open WebFig</a>'}</div>
+      <div class="kpis">
+        <section class="npu-panel"><h2>Firmware</h2><div id="fw-version"></div></section>
+        <section class="npu-panel"><h2>Storage Mode</h2><div id="fw-mode"></div><button id="fw-sync" hidden>Sync Now</button></section>
+        <section class="npu-panel"><h2>Last Sync</h2><div id="fw-last"></div></section>
+        <section class="npu-panel"><h2>NAND UBI Layout</h2><div id="fw-ubi"></div></section>
+      </div>
+      <div id="fw-banner" role="status" hidden></div>
+      <section class="npu-panel fw-stack"><h2>Firmware Upgrade</h2>
+        <label id="fw-drop">${uploadIcon}<strong>Drop a .itb image here</strong>
+          <input id="fw-file" type="file" accept=".itb" aria-label="Choose firmware image"></label>
+        <progress id="fw-progress" max="100" value="0" hidden></progress>
+        <div id="fw-verify" class="fw-stack" hidden>
+          <div class="npu-row"><h2>Image Verification</h2><strong id="fw-badge"></strong></div>
+          <div id="fw-details"></div>
+          <label id="fw-option"><input id="fw-keep" type="checkbox">Keep RouterOS configuration</label>
+          <div class="tools"><button id="fw-flash" disabled>Flash &amp; Reboot</button><button id="fw-clear">Clear</button></div>
+        </div>
+      </section>
+      <section class="npu-panel npu-row"><h2>Maintenance</h2>
+        <button id="fw-reset" class="rose" disabled>Factory Reset (Wipe Persistent Config)</button>
+      </section>
+      <dialog id="fw-confirm" aria-labelledby="fw-reset-title"><h2 id="fw-reset-title">Reset router?</h2>
+        <p>This permanently erases the saved RouterOS configuration and reboots the router.</p>
+        <div class="tools"><button id="fw-cancel" autofocus>Cancel</button><button id="fw-wipe" class="rose">Erase &amp; Reboot</button></div>
+      </dialog></div>`,
+    );
+    $("#fw-file").onchange = (e) => stage(e.target.files[0]);
+    const drop = $("#fw-drop");
+    drop.ondragover = (e) => {
+      e.preventDefault();
+      drop.classList.add("over");
+    };
+    drop.ondragleave = () => drop.classList.remove("over");
+    drop.ondrop = (e) => {
+      e.preventDefault();
+      drop.classList.remove("over");
+      stage(e.dataTransfer.files[0]);
+    };
+    $("#fw-sync").onclick = () => perform("sync");
+    $("#fw-clear").onclick = () => {
+      if (image) perform("clear", { sha256: image.sha256 });
+      else {
+        showImage(null);
+        banner("");
+      }
+    };
+    $("#fw-flash").onclick = () =>
+      perform("flash", { sha256: image.sha256, keep_config: $("#fw-keep").checked });
+    $("#fw-reset").onclick = () => $("#fw-confirm").showModal();
+    $("#fw-cancel").onclick = () => $("#fw-confirm").close();
+    $("#fw-wipe").onclick = () => {
+      $("#fw-confirm").close();
+      perform("factory-reset");
+    };
+  }
+
+  function banner(text, failed = false) {
+    const el = $("#fw-banner");
+    delete el.dataset.offline;
+    el.hidden = !text;
+    el.className = failed ? "rose" : "blue";
+    el.textContent = text;
+  }
+
+  function fwButtons() {
+    for (const selector of ["#fw-sync", "#fw-clear", "#fw-file", "#fw-keep"]) $(selector).disabled = working;
+    $("#fw-flash").disabled = working || !image?.valid || !image.compatible_match || !image.enough_space;
+    $("#fw-reset").disabled = working || !persistent;
+  }
+
+  function showImage(info, error) {
+    image = info;
+    $("#fw-file").value = "";
+    $("#fw-verify").hidden = !info && !error;
+    $("#fw-option").hidden = !info;
+    $("#fw-badge").className = error ? "rose" : "green";
+    $("#fw-badge").textContent = error || "Verified & Compatible";
+    $("#fw-details").replaceChildren();
+    if (info) {
+      const ponros = info.dist.toLowerCase() === "ponros";
+      $("#fw-keep").checked = ponros;
+      const hashes = [info.crc32 && "CRC32", info.sha1 && "SHA1", info.fit_sha256 && "SHA-256"]
+        .filter(Boolean)
+        .join(" / ");
+      $("#fw-details").innerHTML = `<div class="tools">
+        <strong>${esc(info.dist)} ${esc(info.version)}</strong><span>${esc(info.board)}</span>
+        <span>${mib(info.size)}</span><code title="${esc(info.sha256)}">SHA-256 ${esc(info.sha256.slice(0, 16))}…</code>
+        <span class="green">FIT ${hashes} ✓</span></div>
+        ${info.needs_resize ? '<p class="amber">The fit volume will resize automatically.</p>' : ""}
+        ${ponros ? "" : '<p class="amber">For PonWrt or OpenWrt, leave configuration unchecked for a clean installation. The router address may change.</p>'}
+        ${info.enough_space ? "" : '<p class="rose">UBI storage is unavailable or has insufficient space.</p>'}`;
+    }
+    fwButtons();
+  }
+
+  function renderFirmware(data) {
+    const { version: v, persist: p, ubi } = data;
+    persistent = data.mode === "persistent";
+    $("#fw-version").innerHTML =
+      `<strong>${esc(v.DIST)} ${esc(v.VERSION)}</strong>Build ${esc(v.BUILD)} · Kernel ${esc(data.kernel)}<br>${esc(data.board)}`;
+    $("#fw-mode").innerHTML = persistent
+      ? '<strong class="green">Persistent (UBIFS)</strong>'
+      : '<strong class="amber">RAMBoot (Volatile)</strong>';
+    $("#fw-sync").hidden = !persistent;
+    $("#fw-last").innerHTML = p
+      ? `<strong>${new Date(p.last_sync_epoch * 1000).toLocaleString()}</strong>${fmt(p.files_synced, 0)} files · ${fmt(p.sync_count, 0)} syncs`
+      : "<strong>—</strong>";
+    $("#fw-ubi").innerHTML = ubi.available
+      ? `<strong>fit ${mib(ubi.fit_bytes)}</strong>rootfs_data ${mib(ubi.rootfs_data_bytes)}<br>${mib(ubi.avail_bytes)} available`
+      : "<strong>Unavailable</strong>";
+    fwButtons();
+  }
+
+  async function refreshFirmware() {
+    if (working) return;
+    const request = (controller = new AbortController());
+    try {
+      const data = await api("firmware", request.signal);
+      if (controller !== request || working) return;
+      renderFirmware(data);
+      if ((data.staged?.sha256 || null) !== (image?.sha256 || null)) showImage(data.staged);
+      if ($("#fw-banner").dataset.offline) banner("");
+    } catch (e) {
+      if (request.signal.aborted) return;
+      banner("Could not load router status.", true);
+      $("#fw-banner").dataset.offline = "1";
+    } finally {
+      if (controller === request && !working) timer = setTimeout(refreshFirmware, 10000);
+    }
+  }
+
+  function stage(file) {
+    if (working || !file) return;
+    if (!/\.itb$/i.test(file.name) || file.size < 4 * 1048576 || file.size > 60 * 1048576) {
+      showImage(null, "Select a .itb image between 4 and 60 MiB.");
+      return;
+    }
+    if (!auth) promptLogin(() => perform("stage", file));
+    else perform("stage", file);
+  }
+
+  function upload(file) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", firmwareUrl + "/stage");
+      xhr.setRequestHeader("Authorization", auth || "Basic " + btoa("admin:"));
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.responseType = "json";
+      xhr.upload.onprogress = (e) => {
+        const percent = Math.floor((100 * e.loaded) / file.size);
+        $("#fw-progress").value = percent;
+        banner(percent >= 100 ? "Verifying image…" : `Uploading ${file.name} · ${percent}%`);
+      };
+      xhr.onload = () =>
+        xhr.status === 200 && xhr.response?.ok
+          ? resolve(xhr.response)
+          : reject(new Error(xhr.status === 401 ? "401" : xhr.response?.error || "Upload failed"));
+      xhr.onerror = () => reject(new Error("Upload interrupted. Check the router connection."));
+      xhr.send(file);
+    });
+  }
+
+  async function perform(action, body) {
+    if (working) return;
+    working = true;
+    clearTimeout(timer);
+    controller?.abort();
+    controller = null;
+    const staging = action === "stage";
+    if (staging) {
+      showImage(null);
+      $("#fw-progress").hidden = false;
+      $("#fw-progress").value = 0;
+    }
+    fwButtons();
+    banner(
+      {
+        stage: "Uploading image…",
+        flash: "Writing to NAND & verifying SHA-256…",
+        sync: "Syncing configuration…",
+        clear: "Clearing image…",
+        "factory-reset": "Erasing configuration…",
+      }[action],
+    );
+    try {
+      let result;
+      if (staging) result = await upload(body);
+      else {
+        const response = await fetch(firmwareUrl + "/" + action, {
+          method: "POST",
+          headers: { Authorization: auth || "Basic " + btoa("admin:"), "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (response.status === 401) throw new Error("401");
+        result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Request failed");
+      }
+      banner("");
+      if (staging) showImage(result);
+      else if (action === "clear") showImage(null);
+      else if (action === "sync") {
+        renderFirmware(result);
+        banner("Configuration synced.");
+      } else if (result.rebooting) {
+        reconnecting = true;
+        auth = "";
+        banner("Rebooting router… waiting for reconnection…");
+        const switching = action === "flash" && image.dist.toLowerCase() !== "ponros";
+        setTimeout(reconnect, 5000, switching);
+      }
+    } catch (e) {
+      if (e.message === "401" && firmware && active) {
+        banner("");
+        promptLogin(() => perform(action, body));
+      } else if (staging) {
+        banner("");
+        showImage(null, e.message);
+      } else banner(e.message, true);
+    } finally {
+      $("#fw-progress").hidden = true;
+      working = reconnecting;
+      fwButtons();
+      if (!working && firmware && active) timer = setTimeout(refreshFirmware, 10000);
+    }
+  }
+
+  async function reconnect(switching) {
+    try {
+      const response = await fetch(firmwareUrl, { cache: "no-store", signal: AbortSignal.timeout(3000) });
+      if (response.ok && (await response.json()).version) {
+        location.reload();
+        return;
+      }
+    } catch {}
+    // PonWrt serves its own management interface at the same host.
+    if (switching) {
+      try {
+        const home = await fetch("/", { cache: "no-store", signal: AbortSignal.timeout(3000) });
+        if (home.ok) {
+          location.assign("/");
+          return;
+        }
+      } catch {}
+    }
+    setTimeout(reconnect, 2500, switching);
+  }
+
+  function promptLogin(retry) {
+    $("dialog p").textContent = auth ? "Check your RouterOS credentials." : "Sign in to apply this change.";
+    auth = "";
+    pending = retry;
+    if (!$("dialog").open) $("dialog").showModal();
+  }
   let previous;
-  function show(open) {
+  function show(route) {
+    let open = custom(route);
+    const nextFirmware = route === firmwareHash;
     const page = document.getElementById("page");
     if (!standalone && (!page || !document.getElementById("app-switch"))) open = false;
     if (open && !standalone) {
@@ -508,15 +781,16 @@
         previous.dataset.npuRestore = "true";
       }
       for (const el of nav.querySelectorAll('[role="menuitemradio"]')) {
-        const check = String(el.id === "id_NPU_Offload");
-        if (check === "true") el.classList.add("active");
+        const check = String(el.id === "id_" + route.slice(1));
+        el.classList.toggle("active", check === "true");
         if (el.getAttribute("aria-checked") !== check) el.setAttribute("aria-checked", check);
       }
     } else if (!open) {
       page?.classList.remove("npu-open");
-      const button = document.getElementById("id_NPU_Offload");
-      button?.classList.remove("active");
-      button?.setAttribute("aria-checked", "false");
+      for (const button of document.querySelectorAll("#id_NPU_Offload, #id_Firmware")) {
+        button.classList.remove("active");
+        button.setAttribute("aria-checked", "false");
+      }
       if (previous?.dataset.npuRestore) {
         if (!document.querySelector("#app-switch .active")) previous.classList.add("active");
         delete previous.dataset.npuRestore;
@@ -524,11 +798,15 @@
       if (active && !document.querySelector('#app-switch [aria-checked="true"]'))
         previous?.setAttribute("aria-checked", "true");
     }
-    if (open === active) return;
+    if (open === active && firmware === nextFirmware) return;
+    $("dialog").close();
+    $("#fw-confirm").close();
+    firmware = nextFirmware;
+    $(".npu-wrap").hidden = firmware;
+    $("#fw-page").hidden = !firmware;
     active = open;
     root.hidden = !open;
     if (!open) {
-      $("dialog").close();
       auth = "";
     }
     restart();
@@ -538,52 +816,60 @@
       ["#app-switch", false],
       ["#genMenu", true],
     ]) {
-      const parent = document.querySelector(selector),
-        id = mobile ? "id_NPU_Offload_alt" : "id_NPU_Offload";
-      if (!parent || document.getElementById(id)) continue;
-      const a = document.createElement("a");
-      a.id = id;
-      a.href = hash;
-      a.tabIndex = -1;
-      a.className = mobile ? "btn btn-icon-txt" : "btn btn-white btn-icon-txt";
-      a.setAttribute("role", mobile ? "menuitem" : "menuitemradio");
-      if (!mobile) a.setAttribute("aria-checked", "false");
-      a.innerHTML = chip + "<span>NPU Offload</span>";
-      if (mobile) {
-        const li = document.createElement("li");
-        li.className = "d-lg-none";
-        li.append(a);
-        parent.prepend(li);
-      } else parent.append(a);
+      const parent = document.querySelector(selector);
+      if (!parent) continue;
+      for (const [route, icon, label] of [
+        [hash, chip, "NPU Offload"],
+        [firmwareHash, uploadIcon, "Firmware"],
+      ]) {
+        const id = "id_" + route.slice(1) + (mobile ? "_alt" : "");
+        if (document.getElementById(id)) continue;
+        const a = document.createElement("a");
+        a.id = id;
+        a.href = route;
+        a.tabIndex = -1;
+        a.className = mobile ? "btn btn-icon-txt" : "btn btn-white btn-icon-txt";
+        a.setAttribute("role", mobile ? "menuitem" : "menuitemradio");
+        if (!mobile) a.setAttribute("aria-checked", "false");
+        a.innerHTML = icon + "<span>" + label + "</span>";
+        if (mobile) {
+          const li = document.createElement("li");
+          li.className = "d-lg-none";
+          li.append(a);
+          if (route === hash) parent.prepend(li);
+          else document.getElementById("id_NPU_Offload_alt").parentElement.after(li);
+        } else parent.append(a);
+      }
     }
-    show(location.hash === hash);
+    show(location.hash);
   }
   function boot() {
     standalone = document.body.classList.contains("npu-standalone");
     init();
+    initFirmware();
     document.addEventListener("visibilitychange", restart);
     matchMedia("(max-width: 650px)").addEventListener("change", topology);
     if (standalone) {
       document.body.append(root);
-      show(true);
+      show(document.body.hasAttribute("data-firmware") ? firmwareHash : hash);
       return;
     }
     document.addEventListener(
       "click",
       (event) => {
-        const link = event.target.closest("a");
+        const link = event.target.closest("a, #app-switch [role=menuitemradio], #app-switch button");
         if (!link) return;
-        if (link.hash === hash) {
+        if (custom(link.hash)) {
           event.preventDefault();
           event.stopImmediatePropagation();
           if (link.closest("#genMenu")) document.getElementById("genMenuButton")?.click();
-          if (location.hash !== hash) window.history.pushState(null, "", hash);
-          show(true);
+          if (location.hash !== link.hash) window.history.pushState(null, "", link.hash);
+          show(link.hash);
         } else if (
           active &&
-          (link.closest("#app-switch") || /^#(Quick_Set|WebFig|Terminal)/.test(link.hash))
+          (link.closest("#app-switch") || /^#(Quick_Set|Advanced|WebFig|Terminal)/.test(link.hash))
         ) {
-          show(false);
+          show("");
         }
       },
       true,
@@ -591,17 +877,18 @@
     window.addEventListener(
       "hashchange",
       (event) => {
-        if (location.hash === hash) event.stopImmediatePropagation();
+        if (custom(location.hash)) event.stopImmediatePropagation();
         integrate();
       },
       true,
     );
     // WebFig selects its default app during sign-in, replacing an unknown initial hash.
-    let initialRoute = location.hash === hash && document.getElementById("startup");
+    const initialHash = location.hash;
+    let initialRoute = custom(initialHash) && document.getElementById("startup");
     new MutationObserver((records) => {
       if (initialRoute && !initialRoute.isConnected) {
         initialRoute = null;
-        window.history.replaceState(null, "", hash);
+        window.history.replaceState(null, "", initialHash);
       }
       if (records.some((r) => !root.contains(r.target))) integrate();
     }).observe(document.body, { childList: true, subtree: true });

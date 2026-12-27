@@ -11,6 +11,8 @@ body.npu-standalone {
 #npu-cockpit-root [hidden] {
   display: none !important;
 }
+#id_Firmware,
+#id_Firmware_alt,
 #id_NPU_Offload,
 #id_NPU_Offload_alt {
   gap: 6px;
@@ -424,5 +426,82 @@ body.npu-standalone #npu-cockpit-root {
   }
   #npu-cockpit-root input {
     width: 145px;
+  }
+}
+
+#fw-page .kpis strong {
+  display: block;
+  font-size: clamp(16px, 1.35vw, 22px);
+  letter-spacing: -0.4px;
+  line-height: 1.3;
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+}
+#fw-page .fw-stack {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+}
+#npu-cockpit-root #fw-drop {
+  display: flex;
+  flex-direction: column;
+  padding: 32px 12px;
+  background: var(--shade);
+  border: 1px dashed var(--muted);
+  border-radius: 8px;
+  cursor: pointer;
+}
+#fw-drop svg {
+  color: var(--blue);
+  width: 30px;
+  height: 30px;
+}
+#npu-cockpit-root #fw-drop:is(.over, :hover, :focus-within) {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
+}
+#npu-cockpit-root #fw-file {
+  width: auto;
+  cursor: pointer;
+}
+#fw-progress {
+  width: 100%;
+  accent-color: var(--blue);
+}
+#fw-banner,
+#fw-verify {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 16px;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+#fw-banner {
+  border-left: 4px solid currentColor;
+  font-weight: 600;
+}
+#npu-cockpit-root #fw-keep {
+  width: 16px;
+  min-height: 16px;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+#npu-cockpit-root #fw-flash {
+  background: var(--blue);
+  color: var(--surface);
+}
+#npu-cockpit-root :is(#fw-wipe, #fw-reset) {
+  border-color: currentColor;
+  color: var(--rose);
+}
+#fw-badge,
+#fw-details .green {
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+@media (max-width: 480px) {
+  #npu-cockpit-root #fw-page .kpis {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
