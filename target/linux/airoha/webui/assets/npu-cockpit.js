@@ -1107,7 +1107,7 @@
     pending = retry;
     if (!$("dialog").open) $("dialog").showModal();
   }
-  let previous;
+  let previous, previousHash = "";
   function show(route) {
     let open = custom(route);
     const nextFirmware = route === firmwareHash, nextPon = route === "#PON";
@@ -1221,12 +1221,17 @@
           event.preventDefault();
           event.stopImmediatePropagation();
           if (link.closest("#genMenu")) document.getElementById("genMenuButton")?.click();
+          if (!active && !custom(location.hash)) previousHash = location.hash;
           if (location.hash !== link.hash) window.history.pushState(null, "", link.hash);
           show(link.hash);
         } else if (
           active &&
           (link.closest("#app-switch") || /^#(Quick_Set|Advanced|WebFig|Terminal)/.test(link.hash))
         ) {
+          if (custom(location.hash)) {
+            const target = link.hash || (previousHash && !custom(previousHash) ? previousHash : "");
+            window.history.replaceState(null, "", location.pathname + location.search + target);
+          }
           show("");
         }
       },
