@@ -9,12 +9,11 @@ tree = subprocess.check_output(
 names = re.findall(r'^\s*ros-name\s*=\s*"([^"]+)";', tree, re.M)
 if not names or len(names) != len(set(names)):
     sys.exit('Missing or duplicate ros-name')
-if re.search(r'^\s*nvmem-cells\s*[=;]', tree, re.M):
-    sys.exit('RAMBoot requires a DTB without nvmem-cells')
 handles = {int(h, 0) for h in re.findall(
     r'^\s*(?:linux,)?phandle = <(\w+)>;', tree, re.M)}
-for value in re.findall(r'^\s*memory-region\s*([^;]*);', tree, re.M):
-    cells = re.fullmatch(r'=\s*<([^>]+)>', value)
-    if not cells or any(int(h, 0) not in handles for h in cells[1].split()):
-        sys.exit(f'Invalid memory-region {value}')
+for prop in ('memory-region', 'nvmem-cells'):
+    for value in re.findall(rf'^\s*{prop}\s*([^;]*);', tree, re.M):
+        cells = re.fullmatch(r'=\s*<([^>]+)>', value)
+        if not cells or any(int(h, 0) not in handles for h in cells[1].split()):
+            sys.exit(f'Invalid {prop} {value}')
 print('DTB ros-name:', ', '.join(sorted(names)))
