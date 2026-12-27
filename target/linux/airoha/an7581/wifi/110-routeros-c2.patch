@@ -1,0 +1,254 @@
+From: Enceka <enceka@yeah.net>
+
+--- a/include/net/cfg80211.h
++++ b/include/net/cfg80211.h
+@@ -691,6 +691,16 @@
+ #define VHT_MUMIMO_GROUPS_DATA_LEN (WLAN_MEMBERSHIP_LEN +\
+ 				    WLAN_USER_POSITION_LEN)
+ 
++struct c2_handle {
++	u64 reserved[3];
++	void *priv;
++};
++
++extern struct c2_handle *(*c2_glue_reg)(u32 *args,
++		void (*recv)(struct c2_handle *, struct sk_buff *));
++extern int (*c2_glue_unreg)(struct c2_handle *);
++extern void (*c2_glue_xmit)(struct c2_handle *, struct sk_buff *);
++
+ /**
+  * struct vif_params - describes virtual interface parameters
+  * @flags: monitor interface flags, unchanged if 0, otherwise
+@@ -708,6 +718,8 @@
+  *	MU-MIMO packets going to the specified station; %NULL if not changed
+  */
+ struct vif_params {
++	u32 cm_id;
++	s16 cm_p1, cm_p2, cm_p3;
+ 	u32 flags;
+ 	int use_4addr;
+ 	u8 macaddr[ETH_ALEN];
+@@ -5847,6 +5859,7 @@
+  */
+ struct wireless_dev {
+ 	struct wiphy *wiphy;
++	bool cm_bound;
+ 	enum nl80211_iftype iftype;
+ 
+ 	/* the remainder of this struct should be private to cfg80211 */
+--- a/net/wireless/nl80211.c
++++ b/net/wireless/nl80211.c
+@@ -4266,7 +4266,11 @@
+ 	}
+ 
+ 	if (info->attrs[NL80211_ATTR_4ADDR]) {
+-		params.use_4addr = !!nla_get_u8(info->attrs[NL80211_ATTR_4ADDR]);
++		/* RouterOS supplies a WDS bitmask on the AP itself. mac80211
++		 * handles AP four-address traffic on per-station AP_VLANs.
++		 */
++		if (type != NL80211_IFTYPE_AP)
++			params.use_4addr = !!nla_get_u8(info->attrs[NL80211_ATTR_4ADDR]);
+ 		err = nl80211_valid_4addr(rdev, NULL, params.use_4addr, type);
+ 		if (err)
+ 			return err;
+@@ -14749,6 +14753,53 @@
+ 	return nla_validate_nested(attr, vcmd->maxattr, vcmd->policy, extack);
+ }
+ 
++#define MT_CM_VENDOR_ID 0x13612111
++
++static const struct nla_policy mt_cm_policy[5] = {
++	[1] = { .type = NLA_U32 },
++	[2] = { .type = NLA_U8 },
++	[3] = { .type = NLA_U8 },
++	[4] = { .type = NLA_U8 },
++};
++
++static int mt_nl80211_cm_new_datachan(struct wiphy *wiphy,
++				     struct wireless_dev *wdev,
++				     const void *data, int len)
++{
++	struct vif_params params = { .use_4addr = -1, .cm_p3 = -1 };
++	struct nlattr *tb[5];
++	int err;
++
++	err = nla_parse(tb, 4, data, len, mt_cm_policy, NULL);
++	if (err)
++		return err;
++	if (!tb[1] || !tb[2] || !tb[3])
++		return -EINVAL;
++	if (!c2_glue_reg || !c2_glue_unreg || !c2_glue_xmit)
++		return -ENAVAIL;
++
++	params.cm_id = nla_get_u32(tb[1]);
++	if (!params.cm_id)
++		return -EINVAL;
++	params.cm_p1 = nla_get_u8(tb[2]);
++	params.cm_p2 = nla_get_u8(tb[3]);
++	if (tb[4])
++		params.cm_p3 = nla_get_u8(tb[4]);
++
++	return cfg80211_change_iface(wiphy_to_rdev(wiphy), wdev->netdev,
++				     wdev->iftype, &params);
++}
++
++static const struct wiphy_vendor_command mt_vendor_commands[] = {
++	{
++		.info = { .vendor_id = MT_CM_VENDOR_ID, .subcmd = 1 },
++		.flags = WIPHY_VENDOR_CMD_NEED_NETDEV | WIPHY_VENDOR_CMD_NEED_RUNNING,
++		.policy = mt_cm_policy,
++		.maxattr = 4,
++		.doit = mt_nl80211_cm_new_datachan,
++	},
++};
++
+ static int nl80211_vendor_cmd(struct sk_buff *skb, struct genl_info *info)
+ {
+ 	struct cfg80211_registered_device *rdev = info->user_ptr[0];
+@@ -14758,8 +14809,8 @@
+ 	int i, err;
+ 	u32 vid, subcmd;
+ 
+-	if (!rdev->wiphy.vendor_commands)
+-		return -EOPNOTSUPP;
++	const struct wiphy_vendor_command *commands = rdev->wiphy.vendor_commands;
++	int count = rdev->wiphy.n_vendor_commands;
+ 
+ 	if (IS_ERR(wdev)) {
+ 		err = PTR_ERR(wdev);
+@@ -14776,12 +14827,16 @@
+ 
+ 	vid = nla_get_u32(info->attrs[NL80211_ATTR_VENDOR_ID]);
+ 	subcmd = nla_get_u32(info->attrs[NL80211_ATTR_VENDOR_SUBCMD]);
+-	for (i = 0; i < rdev->wiphy.n_vendor_commands; i++) {
++	if (vid == MT_CM_VENDOR_ID) {
++		commands = mt_vendor_commands;
++		count = ARRAY_SIZE(mt_vendor_commands);
++	}
++	for (i = 0; i < count; i++) {
+ 		const struct wiphy_vendor_command *vcmd;
+ 		void *data = NULL;
+ 		int len = 0;
+ 
+-		vcmd = &rdev->wiphy.vendor_commands[i];
++		vcmd = &commands[i];
+ 
+ 		if (vcmd->info.vendor_id != vid || vcmd->info.subcmd != subcmd)
+ 			continue;
+--- a/net/mac80211/ieee80211_i.h
++++ b/net/mac80211/ieee80211_i.h
+@@ -1004,6 +1004,7 @@
+ };
+ 
+ struct ieee80211_sub_if_data {
++	struct c2_handle __rcu *c2_handle;
+ 	struct list_head list;
+ 
+ 	struct wireless_dev wdev;
+--- a/net/mac80211/cfg.c
++++ b/net/mac80211/cfg.c
+@@ -204,6 +204,32 @@
+ 	return 0;
+ }
+ 
++static void ieee80211_cap_recv_8023(struct c2_handle *handle, struct sk_buff *skb)
++{
++	struct ieee80211_sub_if_data *sdata = READ_ONCE(handle->priv);
++	struct netdev_queue *txq;
++	struct net_device *dev;
++
++	if (!sdata || !ieee80211_sdata_running(sdata))
++		goto drop;
++	dev = sdata->dev;
++	if (!netif_running(dev) || !netif_device_present(dev))
++		goto drop;
++
++	skb->dev = dev;
++	local_bh_disable();
++	txq = netdev_core_pick_tx(dev, skb, NULL);
++	HARD_TX_LOCK(dev, txq, smp_processor_id());
++	if (!netif_xmit_frozen_or_stopped(txq) &&
++	    dev->netdev_ops->ndo_start_xmit(skb, dev) == NETDEV_TX_OK)
++		skb = NULL;
++	HARD_TX_UNLOCK(dev, txq);
++	local_bh_enable();
++drop:
++	if (skb)
++		dev_kfree_skb_any(skb);
++}
++
+ static int ieee80211_change_iface(struct wiphy *wiphy,
+ 				  struct net_device *dev,
+ 				  enum nl80211_iftype type,
+@@ -217,6 +243,20 @@
+ 	ret = ieee80211_if_change_type(sdata, type);
+ 	if (ret)
+ 		return ret;
++
++	if (params->cm_id && !sdata->wdev.cm_bound) {
++		u32 args[] = { params->cm_id, params->cm_p1,
++			       params->cm_p2, params->cm_p3 };
++		struct c2_handle *handle;
++
++		handle = c2_glue_reg(args, ieee80211_cap_recv_8023);
++		if (IS_ERR_OR_NULL(handle))
++			return handle ? PTR_ERR(handle) : -ENOMEM;
++		WRITE_ONCE(handle->priv, sdata);
++		rcu_assign_pointer(sdata->c2_handle, handle);
++		sdata->wdev.cm_bound = true;
++		netdev_info(dev, "bound RouterOS C2 data channel\n");
++	}
+ 
+ 	if (type == NL80211_IFTYPE_AP_VLAN && params->use_4addr == 0) {
+ 		RCU_INIT_POINTER(sdata->u.vlan.sta, NULL);
+--- a/net/mac80211/iface.c
++++ b/net/mac80211/iface.c
+@@ -474,8 +474,16 @@
+ 	bool cancel_scan;
+ 	struct cfg80211_nan_func *func;
+ 
++	struct c2_handle *handle;
++
+ 	clear_bit(SDATA_STATE_RUNNING, &sdata->state);
+-	synchronize_rcu(); /* flush _ieee80211_wake_txqs() */
++	handle = rtnl_dereference(sdata->c2_handle);
++	RCU_INIT_POINTER(sdata->c2_handle, NULL);
++	synchronize_rcu(); /* flush RX and _ieee80211_wake_txqs() */
++	if (handle) {
++		sdata->wdev.cm_bound = false;
++		c2_glue_unreg(handle);
++	}
+ 
+ 	cancel_scan = rcu_access_pointer(local->scan_sdata) == sdata;
+ 	if (cancel_scan)
+--- a/net/mac80211/rx.c
++++ b/net/mac80211/rx.c
+@@ -9,6 +9,7 @@
+  * Copyright (C) 2018-2022 Intel Corporation
+  */
+ 
++#include <linux/if_vlan.h>
+ #include <linux/jiffies.h>
+ #include <linux/slab.h>
+ #include <linux/kernel.h>
+@@ -2612,6 +2613,20 @@
+ 		if (unlikely(skb->protocol == sdata->control_port_protocol &&
+ 			     !ether_addr_equal(ehdr->h_dest, sdata->vif.addr)))
+ 			ether_addr_copy(ehdr->h_dest, sdata->vif.addr);
++
++		/* Both slow and fast RX have already called eth_type_trans(). */
++		{
++			struct c2_handle *handle = rcu_dereference(sdata->c2_handle);
++
++			if (handle) {
++				skb_push(skb, ETH_HLEN);
++				if (skb_vlan_tag_present(skb) && skb_vlan_tag_get_id(skb))
++					skb = __vlan_hwaccel_push_inside(skb);
++				if (skb)
++					c2_glue_xmit(handle, skb);
++				return;
++			}
++		}
+ 
+ 		/* deliver to local stack */
+ 		if (rx->list)

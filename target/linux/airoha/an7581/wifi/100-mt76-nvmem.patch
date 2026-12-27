@@ -1,0 +1,42 @@
+From: Enceka <enceka@yeah.net>
+
+--- a/drivers/net/wireless/mediatek/mt76/eeprom.c
++++ b/drivers/net/wireless/mediatek/mt76/eeprom.c
+@@ -2,6 +2,7 @@
+ /*
+  * Copyright (C) 2016 Felix Fietkau <nbd@nbd.name>
+  */
++#include <linux/nvmem-consumer.h>
+ #include <linux/of.h>
+ #include <linux/of_net.h>
+ #include <linux/mtd/mtd.h>
+@@ -353,6 +354,29 @@
+ 	if (!dev->eeprom.data)
+ 		return -ENOMEM;
+ 
++	if (of_property_match_string(dev->dev->of_node, "nvmem-cell-names",
++				     "eeprom") >= 0) {
++		struct nvmem_cell *cell;
++		size_t size;
++		void *data;
++
++		cell = nvmem_cell_get(dev->dev, "eeprom");
++		if (IS_ERR(cell))
++			return PTR_ERR(cell);
++		data = nvmem_cell_read(cell, &size);
++		nvmem_cell_put(cell);
++		if (IS_ERR(data))
++			return PTR_ERR(data);
++		if (size != len) {
++			kfree(data);
++			return -EMSGSIZE;
++		}
++		memcpy(dev->eeprom.data, data, len);
++		kfree(data);
++		dev_info(dev->dev, "loaded %zu-byte EEPROM from NVMEM\n", size);
++		return 1;
++	}
++
+ 	return !mt76_get_of_eeprom(dev, dev->eeprom.data, 0, len);
+ }
+ EXPORT_SYMBOL_GPL(mt76_eeprom_init);
