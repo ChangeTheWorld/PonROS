@@ -1,0 +1,18 @@
+From: Enceka <enceka@yeah.net>
+
+--- a/net/wireless/nl80211.c
++++ b/net/wireless/nl80211.c
+@@ -6775,6 +6775,13 @@
+ 		break;
+ 	case CFG80211_STA_AP_CLIENT:
+ 	case CFG80211_STA_AP_CLIENT_UNASSOC:
++		/* RouterOS 7.25 includes bit 9 in the AP station update mask.
++		 * A clear request is a no-op on this stack. Keep rejecting
++		 * requests to enable the unsupported flag.
++		 */
++		if (!(params->sta_flags_set & BIT(9)))
++			params->sta_flags_mask &= ~BIT(9);
++
+ 		/* accept only the listed bits */
+ 		if (params->sta_flags_mask &
+ 				~(BIT(NL80211_STA_FLAG_AUTHORIZED) |
