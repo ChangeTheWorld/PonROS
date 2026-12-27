@@ -81,6 +81,10 @@ if [[ -n "${WIFI_PAYLOAD:-}" ]]; then
 	cp -a "$WIFI_PAYLOAD" "$ROS_ROOT/rw/wifi"
 	echo '/pckg/option/bin/sh -x /flash/rw/wifi/start.sh > /ram/wifi-start.log 2>&1' >> "$ROS_ROOT/rw/disk/rc.local"
 fi
+if [[ -n "${WEBUI_PAYLOAD:-}" ]]; then
+	cp -a "$WEBUI_PAYLOAD" "$ROS_ROOT/rw/webui"
+	echo '/pckg/option/bin/sh -x /flash/rw/webui/start.sh > /ram/webui-start.log 2>&1' >> "$ROS_ROOT/rw/disk/rc.local"
+fi
 if [[ -n "$AUTORUN_SCR" ]]; then
 	[[ -f "$AUTORUN_SCR" ]] || { echo "ERROR: autorun script not found: $AUTORUN_SCR" >&2; exit 1; }
 	install -m 0644 "$AUTORUN_SCR" "$ROS_ROOT/rw/autorun.scr"

@@ -38,6 +38,8 @@ ifneq ($(filter $(profiles.$(TARGET)),$(PROFILE)),$(PROFILE))
 $(error Unknown target/profile combination. Run make list-devices)
 endif
 BOARD_DIR := target/linux/$(firstword $(subst /, ,$(TARGET)))
+# Discard the platform default from profile enumeration before selecting the board.
+WEBUI_DIR :=
 SUBTARGET := $(lastword $(subst /, ,$(TARGET)))
 include $(BOARD_DIR)/Makefile
 include $(BOARD_DIR)/$(SUBTARGET)/target.mk
