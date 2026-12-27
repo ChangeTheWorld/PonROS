@@ -104,16 +104,18 @@ RAMBoot 使用 flash-uefi.ko，可在串口日志中查看其 Live 状态以及 
 
 ## HG5585F-CT U-Boot RAMBoot
 
-将 `bin/targets/airoha/an7581/` 的 itb 放到 TFTP 根目录，连接串口
-115200 8N1，打断自动启动。以下以主机 192.168.1.2、设备 192.168.1.1 为例。
-FIT 暂存于 0x84000000，内核解压入口为 0x8a000000。
+将 `bin/targets/airoha/an7581/` 的 itb 放到 TFTP 根目录，通过千兆口
+（lan2–lan4，对应 U-Boot `airoha-gdm1`）连接 TFTP 主机，连接串口
+115200 8N1 并打断自动启动。以下以主机 192.168.1.2、设备 192.168.1.1 为例。
+FIT 暂存于 U-Boot 默认 `$loadaddr`（0x81800000，避开 0x84000000 NPU 保留区），
+内核解压入口为 0x8a080000。
 
 ```text
 setenv serverip 192.168.1.2
 setenv ipaddr 192.168.1.1
-tftpboot 0x84000000 ponros-7.25.3-airoha-an7581-fiberhome_hg5585f-ct-ramboot.itb
-iminfo 0x84000000
-bootm 0x84000000#config-1
+tftpboot $loadaddr ponros-7.25.3-airoha-an7581-fiberhome_hg5585f-ct-ramboot.itb
+iminfo $loadaddr
+bootm $loadaddr
 ```
 
 启动后检查串口的 ros-preinit 输出和 RouterOS 的 `/interface/ethernet/print`。
