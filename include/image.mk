@@ -34,13 +34,15 @@ ifneq ($(WEBUI_DIR),)
 webui:
 	mkdir -p "$(BUILD_DIR)/webui/assets"
 	$(MAKE) -C "$(WEBUI_DIR)/src" OUT="$(BUILD_DIR)/webui"
-	install -m 0644 "$(WEBUI_DIR)"/assets/{npu-cockpit.js,npu-cockpit.css,npu.html} "$(BUILD_DIR)/webui/assets/"
+	install -m 0644 "$(WEBUI_DIR)"/assets/{npu-cockpit.js,npu-cockpit.css,npu.html,firmware.html} "$(BUILD_DIR)/webui/assets/"
 	install -m 0755 "$(WEBUI_DIR)/start.sh" "$(BUILD_DIR)/webui/"
 
 initramfs.cpio.xz: webui
 initramfs.cpio.xz: export WEBUI_PAYLOAD := $(BUILD_DIR)/webui
 endif
 
+PONROS_BUILD_TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
+export PONROS_BUILD_TAG PROFILE TARGET ROS_VERSION
 initramfs.cpio.xz: audit $(ROS_DEFCONF)
 	$(MAKE) -C stage1 OUT="$(BUILD_DIR)"
 	{ \
@@ -50,11 +52,6 @@ initramfs.cpio.xz: audit $(ROS_DEFCONF)
 	scripts/mkramboot-disk.sh $(if $(or $(ROS_IDENTITY),$(ROS_DEFCONF)),--autorun "$(AUTORUN_SCR)") \
 		"$(PRODUCT)-$@" $(ROS_DISK_MB) "$(BUILD_DIR)/preinit" \
 		"$(FLASH_MODULE)" "$(MAIN_NPK)" $(EXTRA_NPKS)
-
-# A board may define Build/sysupgrade after adding persistent storage support.
-.PHONY: sysupgrade.itb
-sysupgrade.itb: kernel.bin initramfs.cpio.xz
-	$(if $(Build/sysupgrade),$(Build/sysupgrade),$(error Missing Build/sysupgrade for $(PROFILE)))
 
 test-qemu: prereq all
 	@for transport in pci mmio; do \

@@ -144,7 +144,6 @@
 			partition@20000 {
 				label = "ubi";
 				reg = <0x00020000 0x00000000>;
-				read-only;
 
 				volumes {
 					ubi_factory: ubi-volume-factory {

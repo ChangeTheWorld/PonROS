@@ -6,7 +6,7 @@ if [[ $(uname -s) != Linux ]]; then
     exit 1
 fi
 
-tools=(gcc make git bc bison flex rsync curl xz python3 dtc fdtget mkimage dumpimage
+tools=(gcc make git bc bison flex rsync curl xz python3 dtc fdtget fdtput mkimage dumpimage
        unsquashfs sgdisk mkfs.fat mke2fs flock sha256sum patch)
 packages=(build-essential git bc bison flex libssl-dev libelf-dev rsync curl
           xz-utils python3 python3-pyelftools device-tree-compiler u-boot-tools

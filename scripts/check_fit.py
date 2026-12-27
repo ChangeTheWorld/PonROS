@@ -8,7 +8,7 @@ import sys
 import zlib
 
 directory = Path(sys.argv[1])
-fit = directory / 'ramboot.itb'
+fit = directory / (sys.argv[3] if len(sys.argv) > 3 else 'ramboot.itb')
 components = [('kernel-1', 'Image.lzma'), ('initrd-1', 'initrd.cpio.xz'),
               ('fdt-1', 'board.dtb')]
 for index, (node, filename) in enumerate(components):

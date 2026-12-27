@@ -50,3 +50,23 @@ if 'fiberhome,hg5585f-ct' in tree:
             prop(npu, 'airoha,npu-mt7916-rx', 'x')):
         sys.exit('Invalid HG5585F-CT NPU firmware or memory configuration')
     print('DTB MT7916 NPU enabled with binary, pkt, ba and PCIe1 WED links')
+
+    partitions = '/soc/nand-controller@1fa11000/nand@0/partitions'
+    bl2 = partitions + '/partition@0'
+    ubi = partitions + '/partition@20000'
+    factory = ubi + '/volumes/ubi-volume-factory'
+    eeprom = factory + '/eeprom@1000'
+    args = prop('/chosen', 'bootargs').split()
+    readonly = subprocess.check_output(
+        ['fdtget', '-p', sys.argv[1], ubi], text=True).split()
+    if (prop(bl2, 'label') != 'bl2' or prop(bl2, 'reg', 'x') != '0 20000' or
+            prop(bl2, 'read-only', 'x') or prop(ubi, 'label') != 'ubi' or
+            prop(ubi, 'reg', 'x') != '20000 0' or
+            ('read-only' in readonly) != ('ponros.persist=0' in args) or
+            prop(factory, 'volname') != 'factory' or
+            prop(eeprom, 'reg', 'x') != '1000 1000' or
+            prop(wifi, 'nvmem-cells', 'x') != handles_for(eeprom) or
+            prop(wifi, 'nvmem-cell-names') != 'eeprom'):
+        sys.exit('Invalid BL2, UBI or factory EEPROM layout')
+    print('DTB BL2 read-only, factory EEPROM OK, UBI',
+          'read-only' if 'read-only' in readonly else 'writable')

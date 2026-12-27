@@ -8,7 +8,7 @@ define Device/fiberhome_hg5585f-ct
   ROS_EXTRA_PACKAGES := option
   WIFI_DIR := $(BOARD_DIR)/an7581/wifi
   ROS_DEFCONF := $(BOARD_DIR)/an7581/defconf/fiberhome_hg5585f-ct.rsc
-  IMAGES := ramboot.itb
-  # IMAGES += sysupgrade.itb
+  DEVICE_SUPPORTED_DEVICES := fiberhome,hg5585f-ct fiberhome,hg5585f-ct-usb-sfp
+  IMAGES := ramboot.itb sysupgrade.itb
 endef
 TARGET_DEVICES += fiberhome_hg5585f-ct
