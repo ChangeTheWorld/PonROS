@@ -60,7 +60,8 @@ static int rank_flow(const void *a, const void *b) {
 
 static struct flow top[256];
 static size_t count;
-static unsigned unbound, wifi, bound_count;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned unbound, wifi, bound_count, pon_count;
 static counter sampled;
 static bool available;
 
@@ -93,7 +94,7 @@ static void scan(void) {
     if (sampled && ms - sampled < 1000)
         return;
     sampled = ms;
-    count = unbound = wifi = bound_count = 0;
+    count = unbound = wifi = bound_count = pon_count = 0;
     FILE *file = fopen(PPE "entries", "r");
     if (!file)
         file = fopen(PPE "bind", "r");
@@ -107,6 +108,7 @@ static void scan(void) {
             continue;
         if (bound(&f)) {
             bound_count++;
+            pon_count += port(&f) == 2;
             wifi += f.wifi;
         } else
             unbound++;
@@ -114,6 +116,14 @@ static void scan(void) {
     }
     fclose(file);
     qsort(top, count, sizeof(*top), rank_flow);
+}
+
+int pon_flows(void) {
+    pthread_mutex_lock(&lock);
+    scan();
+    int result = available ? (int)pon_count : -1;
+    pthread_mutex_unlock(&lock);
+    return result;
 }
 
 static const char *ports[] = {"CDM1", "GDM1", "GDM2", "GDM3", "PPE1", "CDM2", "CDM3", "CDM4",
@@ -217,7 +227,6 @@ static void emit(FILE *out, const struct flow *f) {
 }
 
 void flows(FILE *out, const char *auth) {
-    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&lock);
     scan();
     refresh_clients(auth);

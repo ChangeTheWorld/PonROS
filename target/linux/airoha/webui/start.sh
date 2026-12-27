@@ -10,7 +10,9 @@ pidfile=/ram/npu-webui-d.pid
 if ! grep -q " $web " /proc/mounts || ! [ "$copy" -ef "$web" ]; then
     mkdir -p "$copy"
     cp -a "$web/." "$copy/"
-    cp "$base/assets/"* "$copy/"
+    for asset in npu-cockpit.css npu-cockpit.js npu.html pon.html firmware.html; do
+        cp "$base/assets/$asset" "$copy/"
+    done
     if ! grep -q 'npu-cockpit.css' "$copy/index.html"; then
         sed -i 's|</head>|<link rel="stylesheet" href="npu-cockpit.css"></head>|' "$copy/index.html"
     fi

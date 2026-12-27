@@ -1,4 +1,5 @@
 #include "firmware.h"
+#include "pon.h"
 #include <sys/reboot.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -122,7 +123,7 @@ static const char *response_headers(FILE *out, int code, const char *origin) {
             code, reason);
     if (origin)
         fprintf(out,
-                "Access-Control-Allow-Origin: %s\r\nAccess-Control-Allow-Methods: GET, POST, "
+                "Access-Control-Allow-Origin: %s\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, "
                 "OPTIONS\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n",
                 origin);
     fputs("\r\n", out);
@@ -305,6 +306,34 @@ static void firmware_post(FILE *io, const char *route, const char *origin, const
     pthread_mutex_unlock(&firmware_mutex);
 }
 
+// RouterOS serves these files in production. The VM can exercise the same
+// assets directly, without installing a web server or exposing other paths.
+static bool simulation_asset(FILE *io, const char *route) {
+    const char *dir = getenv("PON_SIM_ASSETS");
+    if (!dir || !getenv("PON_SIM") || strcmp(getenv("PON_SIM"), "1") ||
+        strncmp(route, "GET /webfig/", 12))
+        return false;
+    const char *files[] = {"pon.html", "npu.html", "firmware.html", "npu-cockpit.css", "npu-cockpit.js"};
+    for (size_t i = 0; i < COUNT(files); i++) {
+        if (strcmp(route + 12, files[i]))
+            continue;
+        char path[4096], buf[4096];
+        if (snprintf(path, sizeof(path), "%s/%s", dir, files[i]) >= (int)sizeof(path))
+            return false;
+        FILE *file = fopen(path, "re");
+        if (!file)
+            return false;
+        fprintf(io, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/%s; charset=utf-8\r\n\r\n",
+                i == 4 ? "javascript" : i == 3 ? "css" : "html");
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), file)))
+            fwrite(buf, 1, n, io);
+        fclose(file);
+        return true;
+    }
+    return false;
+}
+
 static void request(FILE *io) {
     char buf[8192], *end = NULL;
     size_t used = 0;
@@ -364,6 +393,32 @@ static void request(FILE *io) {
     }
     if (!strncmp(route, "OPTIONS ", 8)) {
         headers(io, 204, origin);
+        return;
+    }
+    if (simulation_asset(io, route))
+        return;
+    const char *path = strchr(route, ' ');
+    if (path && !strncmp(path, " /api/pon/", 10)) {
+        if (length && (!*length || length[strspn(length, "0123456789")]))
+            goto bad;
+        size_t len = length ? strtoul(length, NULL, 10) : 0;
+        size_t have = used - (body - buf);
+        if (len > 16384 || have > len || expect)
+            goto bad;
+        char payload[16385];
+        memcpy(payload, body, have);
+        while (have < len) {
+            ssize_t n = recv(fd, payload + have, len - have, 0);
+            if (n <= 0) goto bad;
+            have += n;
+        }
+        if (memchr(payload, 0, len)) goto bad;
+        payload[len] = 0;
+        char *reply = NULL;
+        int code = pon_request(route, auth, payload, &reply);
+        headers(io, code, origin);
+        if (reply) fputs(reply, io);
+        free(reply);
         return;
     }
     const char prefix[] = "POST /api/firmware/";
@@ -443,7 +498,7 @@ int main(int argc, char **argv) {
     else if (argc != 1)
         return 2;
     signal(SIGPIPE, SIG_IGN);
-    int fd = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0), one = 1;
     struct sockaddr_in addr = {
         .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = INADDR_ANY};
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
@@ -456,7 +511,7 @@ int main(int argc, char **argv) {
     for (;;) {
         if (sem_wait(&slots))
             continue;
-        int client = accept(fd, NULL, NULL);
+        int client = accept4(fd, NULL, NULL, SOCK_CLOEXEC);
         pthread_t thread;
         if (client < 0 || pthread_create(&thread, NULL, serve, (void *)(intptr_t)client)) {
             if (client >= 0)

@@ -41,6 +41,7 @@ static inline void quote(FILE *out, const char *s) {
     fputc('"', out);
 }
 void init_hardware(void);
+int pon_flows(void);
 void init_ports(void);
 void status(FILE *, const char *);
 void telemetry(FILE *);

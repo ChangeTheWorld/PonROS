@@ -154,7 +154,7 @@
       restart();
     } catch (error) {
       if (error.message === "401" && active) {
-        if (!firmware) promptLogin(() => control(action));
+        if (!firmware && !pon) promptLogin(() => control(action));
       } else {
         dialog.close();
         $("#npu-message").textContent =
@@ -170,6 +170,7 @@
     controller?.abort();
     controller = null;
     if (!active || document.hidden) return;
+    if (pon) return pollPon();
     if (firmware) return refreshFirmware();
     if (!interval) {
       $("#npu-live").textContent = "Paused";
@@ -494,10 +495,351 @@
       `<tr><td colspan="7">${flows.available === false ? "PPE flow table unavailable" : "No matching flows"}</td></tr>`;
   }
 
+  const fiber =
+    '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 21v-6a6 6 0 0 1 6-6h4m-3-3 3 3-3 3m6-7a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14M1 18h6"/></svg>';
+  let pon = false,
+    ponView = "Overview",
+    ponConfig,
+    ponSaving = false;
+  const ponModes = {
+    "": "Disabled",
+    xgpon: "XG-PON",
+    xgspon: "XGS-PON",
+    "epon-10g-1g": "10G-EPON · 10G/1G",
+    "epon-10g-10g": "10G-EPON · 10G/10G",
+  };
+  const ponOptions = (map) =>
+    Object.entries(map)
+      .map(([v, label]) => `<option value="${v}">${label}</option>`)
+      .join("");
+  const ponTable = (
+    heads,
+    rows,
+    empty,
+  ) => `<div class="npu-scroll"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+      <tbody>${
+        rows.map((row) => `<tr>${row.map((v) => `<td>${v ?? "—"}</td>`).join("")}</tr>`).join("") ||
+        `<tr><td colspan="${heads.length}">${empty}</td></tr>`
+      }</tbody></table></div>`;
+  const ponFacts = (pairs) =>
+    `<div class="pon-facts">${pairs.map(([k, v]) => `<div><small>${k}</small><b>${esc(v ?? "—")}</b></div>`).join("")}</div>`;
+  function ponGauge(label, value, unit, min, max, detail) {
+    const position = Math.min(100, Math.max(0, (100 * (value - min)) / (max - min)));
+    return `<section class="npu-panel"><small>${label}</small><div class="value">${fmt(value)} <small>${unit}</small></div>
+        <div class="pon-scale ${min === -30 ? "pon-rx" : ""}">${value == null ? "" : `<i style="left:${position}%"></i>`}</div>
+        <div class="npu-row"><small>${min}</small><small>${detail}</small><small>${max}</small></div></section>`;
+  }
+  function ponPath({ agent: a, datapath: d }) {
+    const ep = a.protocol === "oam";
+    return `<section class="npu-panel"><div class="npu-row"><h2>Protocol &amp; datapath</h2><b class="${a.synced ? "green" : "amber"}">${esc(a.protocol.toUpperCase())} · ${a.synced ? "Synced" : a.running ? "Waiting" : "Stopped"}</b></div>
+        ${ponFacts([["Agent", a.connected ? "Connected" : a.running ? "Listening" : "Stopped"], ep ? ["CTC version", a.ctc_version] : ["Managed entities", a.me_count], ["PPE flows", d.ppe_pon_flows], ["pon1 RX", mbps(d.pon1_rx_mbps)], ["pon1 TX", mbps(d.pon1_tx_mbps)]])}
+        ${ponTable(
+          [
+            ...(ep ? ["LLID", "Channel"] : ["GEM port", "T-CONT", "Alloc-ID"]),
+            "VLAN",
+            "P-bit",
+            "Direction",
+            "RX packets",
+            "TX packets",
+          ],
+          d.gems.map((g) =>
+            [
+              ...(ep ? [g.llid, g.channel] : [g.gem_id, g.tcont, g.alloc_id]),
+              g.vlan,
+              g.pbit,
+              g.direction,
+              g.rx_pkts,
+              g.tx_pkts,
+            ].map((v) => esc(v ?? "—")),
+          ),
+          "No active services",
+        )}</section>`;
+  }
+  function ponOverview(s, vlans) {
+    const { line: l, optical: o } = s;
+    const los = l.optical_signal === false && !!l.mode;
+    const online = ["O5", "MPCP Registered"].includes(l.state);
+    const badge = los
+      ? "LOS"
+      : l.state === "O5"
+        ? "O5 Online"
+        : l.state === "MPCP Registered"
+          ? l.state
+          : l.state.startsWith("O")
+            ? l.state + " Ranging"
+            : l.state;
+    $("#pon-overview").innerHTML = `<section class="npu-panel pon-hero">
+        <div class="npu-row"><div class="brand"><span class="pon-dot ${los ? "rose" : online ? "green" : l.mode ? "amber" : ""}">● ${esc(badge)}</span>
+        <small>${esc(l.mode ? ponModes[l.mode] : "Laser off")}</small></div><div class="tools"><b>pon1 · ${s.datapath.pon1_link ? "Up" : "Down"}</b>
+        ${vlans.map((v) => `<span class="pon-tag">${esc(v.name)} · VID ${v.vlan_id}</span>`).join("")}</div></div>
+        ${ponFacts([
+          ["Line mode", ponModes[l.mode]],
+          l.llid != null ? ["LLID", "0x" + l.llid.toString(16).padStart(4, "0")] : ["ONU-ID", l.onu_id],
+          ["Optical signal", l.optical_signal == null ? "Unknown" : los ? "Lost" : "Present"],
+          ["Active SN", l.serial_number || "—"],
+          ["Uptime", Math.floor(l.uptime_s / 60) + "m " + (l.uptime_s % 60) + "s"],
+        ])}</section>
+        <div class="pon-gauges">${ponGauge("RX Power", o.rx_power_dbm, "dBm", -30, 0, "−27 to −8")}
+        ${ponGauge("TX Power", o.tx_power_dbm, "dBm", -5, 10, o.frontend_model)}
+        ${ponGauge("Temperature", o.temperature_c, "°C", 0, 95, "Module")}
+        ${ponGauge("Bias Current &amp; Voltage", o.bias_ma, "mA", 0, 60, fmt(o.voltage_v, 2) + " V")}</div>${ponPath(s)}`;
+  }
+  function ponFields(group, keys) {
+    const labels = {
+      mode: "Line Mode",
+      serial_number: "Serial Number",
+      registration_id: "Registration-ID",
+      loid: "LOID",
+      loid_password: "LOID Password",
+      vendor_id: "Vendor ID",
+      equipment_id: "Equipment ID",
+      hardware_version: "Hardware Version",
+      software_version: "Software Version",
+      operator_id: "Operator ID",
+      omcc_version: "OMCC Version",
+      disable_enhanced_security: "Disable Enhanced Security (Class 332)",
+      alloc_id_timeout: "Alloc-ID Timeout (s)",
+      operator: "OAM Profile",
+      ctc_oui: "CTC OUI",
+      ctc_versions: "CTC Versions",
+      model: "Model",
+      firmware_version: "Firmware Version",
+      chipset_id: "Chipset ID",
+      ge_ports: "GE Ports",
+    };
+    const opts = {
+      mode: ponModes,
+      operator: { ctc: "CTC", ieee: "IEEE" },
+      omcc_version: Object.fromEntries(
+        Array.from({ length: 53 }, (_, i) => {
+          const v = "0x" + (128 + i).toString(16);
+          return [v, v];
+        }),
+      ),
+    };
+    const attrs = {
+      serial_number: 'placeholder="VEND12345678 or 16 hex" pattern="[A-Z0-9]{4}[a-fA-F0-9]{8}|[a-fA-F0-9]{16}"',
+      registration_id: 'placeholder="text:… or hex:…" pattern="text:[ -~]{1,36}|hex:[a-fA-F0-9]{1,72}"',
+      ctc_oui: 'required pattern="[a-fA-F0-9]{6}"',
+      chipset_id: 'pattern="[a-fA-F0-9]{16}"',
+      ge_ports: 'type="number" min="1" max="16" required',
+      alloc_id_timeout: 'type="number" min="0" max="4294967295" required',
+      loid_password: 'type="password" autocomplete="new-password"',
+    };
+    return keys
+      .split(" ")
+      .map((k) => {
+        const name = group + "." + k;
+        if (k === "disable_enhanced_security")
+          return `<label class="pon-check"><input type="checkbox" name="${name}">${labels[k]}</label>`;
+        const field = opts[k]
+          ? `<select name="${name}">${ponOptions(opts[k])}</select>`
+          : `<input name="${name}" maxlength="128" ${attrs[k] || ""}>`;
+        return `<div><label for="${group}-${k}">${labels[k]}</label><div class="pon-input">${field.replace("name=", `id="${group}-${k}" name=`)}
+          ${k === "loid_password" ? '<button type="button" data-reveal>Show</button>' : ""}</div></div>`;
+      })
+      .join("");
+  }
+  function protocolTab(oam) {
+    $("#pon-omci").hidden = oam;
+    $("#pon-oam").hidden = !oam;
+    for (const b of $("#pon-protocol").children)
+      b.setAttribute("aria-pressed", String((b.textContent === "EPON OAM") === oam));
+  }
+  function initPon() {
+    root.insertAdjacentHTML(
+      "beforeend",
+      `<div id="pon-page" class="npu-wrap" hidden>
+        <div class="titlebar"><div class="brand">${fiber}<strong>PON</strong><span id="pon-sim" class="pon-tag amber" hidden>Simulation Mode</span></div>
+        <div class="tools"><small id="pon-updated"></small><label>Refresh<select id="pon-poll"><option value="3">3s</option><option value="5">5s</option><option value="0">Pause</option></select></label></div></div>
+        <div class="tools">${segments("pon", ["Overview", "Configuration", "Diagnostics"])}<span role="status" id="pon-message"></span></div>
+        <div id="pon-overview" class="pon-stack"></div>
+        <div id="pon-configuration" class="pon-stack" hidden>
+          <form id="pon-form" class="pon-stack" autocomplete="off">
+            <section class="npu-panel"><h2>Line &amp; Authentication</h2><div class="pon-fields">${ponFields("xpon", "mode serial_number registration_id")}</div></section>
+            <section class="npu-panel"><div class="npu-row"><div class="segments" id="pon-protocol"><button type="button">OMCI</button><button type="button">EPON OAM</button></div>
+            <button type="submit">Save &amp; Apply</button></div>
+            <div class="pon-fields" id="pon-omci">${ponFields("omci", "loid loid_password vendor_id equipment_id hardware_version software_version operator_id omcc_version alloc_id_timeout disable_enhanced_security")}</div>
+            <div class="pon-fields" id="pon-oam" hidden>${ponFields("oam", "operator ctc_oui ctc_versions loid loid_password vendor_id model equipment_id hardware_version software_version firmware_version chipset_id ge_ports")}</div></section>
+          </form>
+          <section class="npu-panel"><h2>WAN VLAN (802.1Q) on pon1</h2><div id="pon-vlans"></div>
+          <form id="pon-add" class="tools"><label>VLAN ID<input id="pon-vid" type="number" placeholder="1–4094" min="1" max="4094" required></label>
+          <label>Interface name<input id="pon-name" maxlength="63" placeholder="pon1.<VID>" pattern="[A-Za-z0-9_.\\-]+"></label><button type="submit">Add VLAN</button></form>
+          <small>Created VLANs appear natively in RouterOS <code>/interface/vlan</code> — select <code>pon1.&lt;VID&gt;</code> in PPPoE Client / DHCP Client for WAN dial-up with PPE hardware offload.</small></section>
+        </div>
+        <div id="pon-diagnostics" class="pon-stack" hidden>
+          <div class="tools" id="pon-actions"><button data-action="retrain">Retrain Line</button><button data-action="restart_agent">Restart Agent</button><button data-action="clear_events">Clear Log</button>
+          <label hidden id="pon-scenarios">Simulation Scenario<select id="pon-scenario">${ponOptions({ "": "Choose scenario", o5_online: "O5 Online", o2_ranging: "O2/O3 Ranging", los_alarm: "LOS Alarm", epon_registered: "10G-EPON Registered", disabled: "Disabled" })}</select></label></div>
+          <div class="pon-stack" id="pon-detail"></div>
+        </div></div>`,
+    );
+    $("#pon-poll").onchange = restart;
+    $('[data-group="pon"]').onclick = (e) => {
+      if (e.target.tagName !== "BUTTON") return;
+      ponView = e.target.textContent;
+      for (const b of e.currentTarget.children) {
+        b.setAttribute("aria-pressed", String(b === e.target));
+        $("#pon-" + b.textContent.toLowerCase()).hidden = b !== e.target;
+      }
+      $("#pon-message").textContent = "";
+      restart();
+    };
+    $("#pon-protocol").onclick = (e) => {
+      if (e.target.tagName === "BUTTON") protocolTab(e.target.textContent === "EPON OAM");
+    };
+    $("#xpon-mode").onchange = (e) => protocolTab(e.target.value.startsWith("epon"));
+    $("#pon-form").onclick = (e) => {
+      if (!e.target.hasAttribute("data-reveal")) return;
+      const input = e.target.previousElementSibling;
+      input.type = input.type === "password" ? "text" : "password";
+      e.target.textContent = input.type === "password" ? "Show" : "Hide";
+    };
+    $("#pon-form").onsubmit = (e) => {
+      e.preventDefault();
+      if (!ponConfig) return promptLogin(restart);
+      const cfg = JSON.parse(JSON.stringify(ponConfig));
+      for (const input of e.target.elements) {
+        if (!input.name) continue;
+        const [group, key] = input.name.split(".");
+        cfg[group][key] = input.type === "checkbox" ? String(Number(input.checked)) : input.value;
+      }
+      ponWrite("config", cfg, "Configuration saved and applied");
+    };
+    $("#pon-vid").oninput = (e) => ($("#pon-name").value = e.target.value ? "pon1." + e.target.value : "");
+    $("#pon-add").onsubmit = (e) => {
+      e.preventDefault();
+      ponWrite("vlans", { vlan_id: Number($("#pon-vid").value), name: $("#pon-name").value }, "VLAN added");
+    };
+    $("#pon-vlans").onclick = (e) => {
+      if (e.target.dataset.id) ponWrite("vlans", { action: "delete", id: e.target.dataset.id }, "VLAN deleted");
+    };
+    $("#pon-actions").onclick = (e) => {
+      if (e.target.dataset.action) ponWrite("action", { action: e.target.dataset.action }, "Action complete");
+    };
+    $("#pon-scenario").onchange = (e) => {
+      if (e.target.value)
+        ponWrite("action", { action: "sim_scenario", scenario: e.target.value }, "Scenario applied");
+    };
+  }
+
+  function ponNotice(text, error = false) {
+    $("#pon-message").textContent = text;
+    $("#pon-message").className = error ? "rose" : "green";
+  }
+  async function ponWrite(path, body, message) {
+    if (ponSaving) return;
+    if (!auth) return promptLogin(() => ponWrite(path, body, message));
+    ponSaving = true;
+    ponNotice("Applying…");
+    try {
+      const saved = await api("pon/" + path, undefined, body);
+      if (!active || !pon) return;
+      if (path === "config") {
+        ponConfig = saved;
+        $("#pon-scenario").value = "";
+      }
+      if (path === "vlans") $("#pon-add").reset();
+      ponNotice(message);
+      restart();
+    } catch (e) {
+      if (!active || !pon) return;
+      if (e.message === "401") promptLogin(() => ponWrite(path, body, message));
+      else
+        ponNotice(
+          {
+            400: "Invalid values. Check field formats and remove quotes or control characters.",
+            409: "VLAN ID or name already exists.",
+          }[e.message] || "Apply failed. Check the PON service and RouterOS permissions.",
+          true,
+        );
+    } finally {
+      ponSaving = false;
+    }
+  }
+  async function pollPon() {
+    const request = (controller = new AbortController());
+    const read = (path) => api("pon/" + path, request.signal);
+    const config = ponView === "Configuration",
+      diag = ponView === "Diagnostics";
+    try {
+      const s = await read(diag ? "diagnostics" : "status");
+      if (request !== controller) return;
+      $("#pon-sim").hidden = $("#pon-scenarios").hidden = !s.sim_mode;
+      $("#pon-updated").textContent = s.available ? new Date().toLocaleTimeString() : "PON unavailable";
+      if (diag) {
+        const hw = s.hardware;
+        $("#pon-detail").innerHTML =
+          `<section class="npu-panel"><div class="npu-row"><h2>Event log</h2><b class="${s.line.state_desc === "LOS" ? "rose" : "blue"}">${esc(s.line.state)} · ${esc(s.line.state_desc)}</b></div>
+            ${ponTable(
+              ["Sequence", "Time", "Protocol", "Level", "Message"],
+              s.events
+                .slice()
+                .reverse()
+                .map((e) =>
+                  [e.seq, new Date(e.ts * 1000).toLocaleTimeString(), e.proto, e.level, e.message].map(esc),
+                ),
+              "Log cleared",
+            )}</section>
+            ${ponPath(s)}<section class="npu-panel"><h2>Factory Hardware Identity</h2>
+            ${ponFacts([
+              ["Front end", hw.frontend],
+              ["Factory SN", hw.factory_sn || "—"],
+              ["Base MAC", hw.base_mac || "—"],
+              [
+                "BOSA calibration",
+                hw.bosa_calibration_ok == null
+                  ? "Unknown"
+                  : hw.bosa_calibration_ok
+                    ? "Valid"
+                    : "Check calibration",
+              ],
+            ])}</section>`;
+        return;
+      }
+      if (!config) {
+        const rows = await read("vlans").catch(() => ({ vlans: [] }));
+        if (request === controller) ponOverview(s, rows.vlans);
+        return;
+      }
+      if (!ponConfig) {
+        const cfg = await read("config");
+        if (request !== controller) return;
+        ponConfig = cfg;
+        for (const input of $("#pon-form").elements) {
+          if (!input.name) continue;
+          const [group, key] = input.name.split(".");
+          if (input.type === "checkbox") input.checked = cfg[group][key] === "1";
+          else input.value = cfg[group][key];
+        }
+        protocolTab(cfg.xpon.mode.startsWith("epon"));
+      }
+      const { vlans } = await read("vlans");
+      if (request === controller)
+        $("#pon-vlans").innerHTML = ponTable(
+          ["Name", "VLAN ID", "Status", ""],
+          vlans.map((v) => [
+            esc(v.name),
+            v.vlan_id,
+            v.disabled ? "Disabled" : v.running ? "Running" : "Down",
+            `<button class="rose" data-id="${esc(v.id)}">Delete</button>`,
+          ]),
+          "No VLAN interfaces on pon1",
+        );
+    } catch (e) {
+      if (request !== controller) return;
+      if (e.message === "401") {
+        promptLogin(restart);
+        controller = null;
+      } else ponNotice("Could not load PON data. Check the service.", true);
+    } finally {
+      const seconds = Number($("#pon-poll").value);
+      if (seconds && request === controller) timer = setTimeout(pollPon, seconds * 1000);
+    }
+  }
   const firmwareHash = "#Firmware";
   const uploadIcon =
     '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/></svg>';
-  const custom = (route) => route === hash || route === firmwareHash;
+  const custom = (route) => route === hash || route === "#PON" || route === firmwareHash;
   const firmwareUrl = `http://${location.hostname}:8088/api/firmware`;
   const mib = (n) => (Number.isFinite(n) ? fmt(n / 1048576) + " MiB" : "—");
   let firmware = false,
@@ -768,7 +1110,7 @@
   let previous;
   function show(route) {
     let open = custom(route);
-    const nextFirmware = route === firmwareHash;
+    const nextFirmware = route === firmwareHash, nextPon = route === "#PON";
     const page = document.getElementById("page");
     if (!standalone && (!page || !document.getElementById("app-switch"))) open = false;
     if (open && !standalone) {
@@ -787,7 +1129,7 @@
       }
     } else if (!open) {
       page?.classList.remove("npu-open");
-      for (const button of document.querySelectorAll("#id_NPU_Offload, #id_Firmware")) {
+      for (const button of document.querySelectorAll("#id_NPU_Offload, #id_PON, #id_Firmware")) {
         button.classList.remove("active");
         button.setAttribute("aria-checked", "false");
       }
@@ -798,11 +1140,25 @@
       if (active && !document.querySelector('#app-switch [aria-checked="true"]'))
         previous?.setAttribute("aria-checked", "true");
     }
-    if (open === active && firmware === nextFirmware) return;
+    if (open === active && firmware === nextFirmware && pon === nextPon) return;
     $("dialog").close();
     $("#fw-confirm").close();
     firmware = nextFirmware;
-    $(".npu-wrap").hidden = firmware;
+    if (pon && !nextPon) {
+      ponConfig = null;
+      $("#pon-form").reset();
+      $("#pon-message").textContent = "";
+      $("#pon-vlans").replaceChildren();
+      $("#pon-detail").replaceChildren();
+      $("#pon-overview").replaceChildren();
+      for (const button of root.querySelectorAll("[data-reveal]")) {
+        button.previousElementSibling.type = "password";
+        button.textContent = "Show";
+      }
+    }
+    pon = nextPon;
+    $("#pon-page").hidden = !pon;
+    $(".npu-wrap").hidden = firmware || pon;
     $("#fw-page").hidden = !firmware;
     active = open;
     root.hidden = !open;
@@ -820,6 +1176,7 @@
       if (!parent) continue;
       for (const [route, icon, label] of [
         [hash, chip, "NPU Offload"],
+        ["#PON", fiber, "PON"],
         [firmwareHash, uploadIcon, "Firmware"],
       ]) {
         const id = "id_" + route.slice(1) + (mobile ? "_alt" : "");
@@ -837,7 +1194,7 @@
           li.className = "d-lg-none";
           li.append(a);
           if (route === hash) parent.prepend(li);
-          else document.getElementById("id_NPU_Offload_alt").parentElement.after(li);
+          else document.getElementById(route === firmwareHash ? "id_PON_alt" : "id_NPU_Offload_alt").parentElement.after(li);
         } else parent.append(a);
       }
     }
@@ -847,11 +1204,12 @@
     standalone = document.body.classList.contains("npu-standalone");
     init();
     initFirmware();
+    initPon();
     document.addEventListener("visibilitychange", restart);
     matchMedia("(max-width: 650px)").addEventListener("change", topology);
     if (standalone) {
       document.body.append(root);
-      show(document.body.hasAttribute("data-firmware") ? firmwareHash : hash);
+      show(document.body.hasAttribute("data-pon") ? "#PON" : document.body.hasAttribute("data-firmware") ? firmwareHash : hash);
       return;
     }
     document.addEventListener(

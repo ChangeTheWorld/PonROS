@@ -11,6 +11,8 @@ body.npu-standalone {
 #npu-cockpit-root [hidden] {
   display: none !important;
 }
+#id_PON,
+#id_PON_alt,
 #id_Firmware,
 #id_Firmware_alt,
 #id_NPU_Offload,
@@ -503,5 +505,115 @@ body.npu-standalone #npu-cockpit-root {
 @media (max-width: 480px) {
   #npu-cockpit-root #fw-page .kpis {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+#pon-page .pon-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 0;
+}
+#pon-page .pon-tag,
+#pon-page .pon-dot {
+  font-weight: 600;
+  background: var(--shade);
+  padding: 4px 10px;
+  border-radius: 20px;
+}
+#pon-page #pon-sim {
+  background: color-mix(in srgb, var(--amber) 12%, var(--surface));
+}
+#pon-page .pon-dot {
+  font-size: 18px;
+}
+#pon-page .pon-facts,
+#pon-page .pon-fields,
+#pon-page .pon-gauges {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+#pon-page .pon-facts,
+#pon-page .pon-fields {
+  margin-top: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+#pon-page .pon-facts b {
+  display: block;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+#pon-page .pon-fields {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#pon-page #pon-form section:first-child .pon-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#pon-page .pon-scale {
+  margin: 12px 4px 5px;
+  background: linear-gradient(90deg, var(--blue), var(--green) 60%, var(--amber));
+  height: 6px;
+  position: relative;
+  border-radius: 6px;
+}
+#pon-page .pon-rx {
+  background: linear-gradient(90deg, var(--rose) 0 10%, var(--green) 10% 73.33%, var(--amber) 73.33% 100%);
+}
+#pon-page .pon-scale i {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%,-3px);
+  background: var(--ink);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  transition: left .45s;
+}
+#pon-page .pon-input {
+  display: flex;
+  margin-top: 4px;
+  gap: 4px;
+}
+#pon-page .pon-input :is(input,select) {
+  min-width: 0;
+  width: 100%;
+}
+#pon-page .pon-check {
+  grid-column: span 2;
+  align-self: end;
+  flex-wrap: nowrap;
+}
+#pon-page .pon-check input {
+  width: 16px;
+  cursor: pointer;
+}
+#pon-page #pon-add {
+  margin: 12px 0;
+}
+#pon-page #pon-detail > section:first-child .npu-scroll {
+  max-height: 236px;
+}
+#pon-page #pon-detail td:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px) {
+  #pon-page :is(.pon-gauges,.pon-fields,.pon-facts) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  #pon-page #pon-form section:first-child .pon-fields {
+    grid-template-columns: minmax(0,1fr);
+  }
+  #pon-page .segments button {
+    padding-inline: 6px;
+  }
+  #pon-page :is(td,th) {
+    padding: 7px;
+  }
+  #pon-page #pon-add label {
+    width: 100%;
+    justify-content: space-between;
   }
 }

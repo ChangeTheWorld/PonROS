@@ -1,4 +1,5 @@
 #include "webui.h"
+#include "pon.h"
 
 static bool basic(const char *auth) {
     return auth && !strncasecmp(auth, "Basic ", 6) && auth[6] && strlen(auth) < 1024 &&
@@ -7,10 +8,11 @@ static bool basic(const char *auth) {
 }
 
 // HTTP/1.0 requests a close-delimited response even for RouterOS list resources.
-static char *rest(const char *path, const char *auth, char *buf, size_t size) {
+char *rest_request(const char *method, const char *body, const char *path,
+                   const char *auth, char *buf, size_t size) {
     if (!basic(auth))
         return NULL;
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0)
         return NULL;
     struct timeval limit = {.tv_usec = 600000};
@@ -21,22 +23,30 @@ static char *rest(const char *path, const char *auth, char *buf, size_t size) {
     size_t used = 0;
     if (!connect(fd, (void *)&addr, sizeof(addr)) &&
         dprintf(fd,
-                "GET /rest/%s HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: %s\r\nConnection: "
-                "close\r\n\r\n",
-                path, auth) > 0) {
+                "%s /rest/%s HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: %s\r\nConnection: "
+                "close\r\nContent-Type: application/json\r\nContent-Length: %zu\r\n\r\n%s",
+                method, path, auth, strlen(body), body) > 0) {
         while (used < size - 1) {
             ssize_t n = read(fd, buf + used, size - 1 - used);
-            if (n <= 0)
+            if (n < 0) {
+                used = 0;
+                break;
+            }
+            if (!n)
                 break;
             used += n;
         }
     }
     close(fd);
     buf[used] = 0;
-    if (strncmp(buf, "HTTP/1.1 200 ", 13) && strncmp(buf, "HTTP/1.0 200 ", 13))
+    if (used == size - 1 || (strncmp(buf, "HTTP/1.1 2", 10) && strncmp(buf, "HTTP/1.0 2", 10)))
         return NULL;
     char *end = strstr(buf, "\r\n\r\n");
     return end ? end + 4 : NULL;
+}
+
+static char *rest(const char *path, const char *auth, char *buf, size_t size) {
+    return rest_request("GET", "", path, auth, buf, size);
 }
 
 bool authorize(const char *auth) {
