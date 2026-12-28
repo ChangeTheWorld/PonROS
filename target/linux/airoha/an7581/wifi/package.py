@@ -1,4 +1,4 @@
-"""Stage the HG5585F-CT Wi-Fi payload from verified RouterOS 7.25.3 packages."""
+"""Stage the AN7581 Wi-Fi payload from verified RouterOS 7.25.3 packages."""
 import hashlib
 from pathlib import Path
 import shutil
@@ -31,7 +31,7 @@ def map_radios(helper):
     helper.write_bytes(data)
 
 
-build, main, packages, npu_firmware = map(Path, sys.argv[1:])
+build, main, packages, npu_firmware = map(Path, sys.argv[1:5])
 out = build / "wifi"
 modules = out / "modules"
 required = {"airoha_npu.ko", "packet_hook.ko", "c2.ko", "c2glue.ko", "compat.ko",
@@ -72,6 +72,19 @@ with tempfile.TemporaryDirectory(dir=build) as tmp:
     shutil.copytree(mtk / "lib/firmware", out / "firmware")
 airoha = out / "firmware/airoha"
 airoha.mkdir()
+
+# PonWrt package/firmware/znxt-zn515-mt7916-eeprom, generic iCal template.
+extra_firmware = {
+    "mediatek/mt7916_eeprom.bin": "119914b9ae7bf9bd11ebc6cb4b8e0ca57d1551a6b3b180579fbb8ff0a06b51ea",
+}
+for name in sys.argv[5:]:
+    if name not in extra_firmware:
+        sys.exit(f"Unknown Wi-Fi firmware {name}")
+    data = (Path(__file__).parent / "firmware" / name).read_bytes()
+    if hashlib.sha256(data).hexdigest() != extra_firmware[name]:
+        sys.exit(f"Unexpected firmware checksum for {name}")
+    (out / "firmware" / name).write_bytes(data)
+
 for part in ("rv32", "data"):
     shutil.copy2(npu_firmware / f"en7581_MT7916_npu_{part}.bin", airoha)
 shutil.copy2(Path(__file__).with_name("start.sh"), out)
