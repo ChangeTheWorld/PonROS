@@ -15,13 +15,38 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential git patch util-linux coreutils bc bison flex libssl-dev libelf-dev \
-            rsync curl xz-utils python3 python3-pyelftools squashfs-tools gdisk e2fsprogs \
+            rsync curl unzip xz-utils python3 python3-pyelftools squashfs-tools gdisk e2fsprogs \
             dosfstools device-tree-compiler u-boot-tools qemu-system-arm \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross
-      - name: Check Linux build prerequisites
-        run: make prereq
+      - name: Check prerequisites and fetch RouterOS packages
+        run: make packages PROFILE=${{ matrix.profile }}
+      - name: Prepare AN7581 Wi-Fi dependencies
+        if: matrix.profile == 'fiberhome_hg5585f-ct'
+        working-directory: dl
+        run: |
+          curl -fL --retry 3 -O https://cdn.kernel.org/pub/linux/kernel/projects/backports/stable/v6.1.110/backports-6.1.110-1.tar.xz
+          curl -fL --retry 3 -O https://download.mikrotik.com/routeros/7.25.3/all_packages-arm-7.25.3.zip
+          echo '80b394a8692027851c070c6d5fea0d43b0156a64165cf2ebde40dd20f606088a  all_packages-arm-7.25.3.zip' | sha256sum -c -
+          unzip -j all_packages-arm64-7.25.3.zip wifi-qcom-be-7.25.3-arm64.npk
+          unzip -j all_packages-arm-7.25.3.zip wifi-mediatek-7.25.3-arm.npk
+      - name: Prepare AN7581 PON dependencies
+        if: matrix.profile == 'fiberhome_hg5585f-ct'
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          for manifest in target/linux/airoha/pon/src/*/Cargo.toml; do
+            cargo fetch --locked --target aarch64-unknown-linux-musl --manifest-path "$manifest"
+          done
+          cd dl
+          firmware=https://raw.githubusercontent.com/Enceka/an7581-pon-drivers/53743cbb36c34ecbb91dd1004028ca61d2c76815/airoha-pon-frontends/firmware
+          curl -fL --retry 3 -O "$firmware/A60993.elf.dm" -O "$firmware/A60993.elf.pm"
+          echo '47fbdedacca6a861d02375dbec7d8cbd247e65d5260217b9ac286d9d5421713a  A60993.elf.dm' | sha256sum -c -
+          echo '7a8926b4637f8b7220cf69f11c87f9d9f149cad756dafec9b0fa409cfb342d89  A60993.elf.pm' | sha256sum -c -
       - name: Build and audit HG5585F-CT
         if: matrix.profile == 'fiberhome_hg5585f-ct'
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
+          PON_FIRMWARE_DIR: ${{ github.workspace }}/dl
+          WIFI_NPK_DIR: ${{ github.workspace }}/dl
         run: make CONFIG=configs/${{ matrix.profile }}.config
       - name: Build and audit QEMU, then probe PCI and MMIO
         if: matrix.profile == 'qemu_virt'
