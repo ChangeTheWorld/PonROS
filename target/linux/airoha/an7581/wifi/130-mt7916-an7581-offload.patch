@@ -793,7 +793,7 @@ Use Linux conntrack for PPE learning at the c2 Ethernet boundary.
  			   struct ieee80211_sta *sta);
 --- /dev/null
 +++ b/drivers/net/wireless/mediatek/mt76/mt7915/npu.c
-@@ -0,0 +1,712 @@
+@@ -0,0 +1,713 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* Airoha legacy NPU receive transport for PCIe MT7915/MT7916 radios. */
 +#include <linux/debugfs.h>
@@ -1419,7 +1419,7 @@ Use Linux conntrack for PPE learning at the c2 Ethernet boundary.
 +	atomic64_inc(&priv->ppe_reason[reason]);
 +	if (hash == READ_ONCE(priv->ppe_watch_hash))
 +		atomic64_inc(&priv->ppe_watch_reason[reason]);
-+	if ((reason != 0x0e && reason != 0x0f) || !status->wcid ||
++	if (!status->wcid ||
 +	    !status->wcid->sta || !status->wcid->idx ||
 +	    status->wcid->idx > MT7915_NPU_STA_MAX ||
 +	    rcu_dereference(dev->mt76.wcid[status->wcid->idx]) != status->wcid)
@@ -1428,8 +1428,9 @@ Use Linux conntrack for PPE learning at the c2 Ethernet boundary.
 +	msta = container_of(status->wcid, struct mt7915_sta, wcid);
 +	if (!READ_ONCE(msta->npu_authorized))
 +		return;
-+	atomic64_inc(&priv->ppe_learn);
-+	airoha_ppe_rx_wlan(skb, hash, reason);
++	if (reason == 0x0e || reason == 0x0f)
++		atomic64_inc(&priv->ppe_learn);
++	airoha_ppe_rx_wlan_sta(skb, hash, reason, status->wcid->idx);
 +}
 +
 +static int mt7915_npu_status_show(struct seq_file *s, void *data)
