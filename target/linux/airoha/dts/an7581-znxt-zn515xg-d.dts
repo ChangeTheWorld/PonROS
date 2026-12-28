@@ -19,15 +19,13 @@
 	};
 
 	leds {
-		usb1-led {
-			ros-name = "usb1-led";
-			ros-trigger = "off";
+		port1-led {
+			ros-name = "port1-led";
 			gpios = <&en7581_pinctrl 35 GPIO_ACTIVE_LOW>;
 		};
 
 		phone-led {
 			ros-name = "phone-led";
-			ros-trigger = "off";
 			gpios = <&en7581_pinctrl 24 GPIO_ACTIVE_LOW>;
 		};
 	};

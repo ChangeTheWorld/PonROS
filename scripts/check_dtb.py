@@ -97,17 +97,18 @@ def handles_for(*nodes):
 
 
 # RouterOS opens /sys/class/leds/<DT child name> and reads ros-* from that child.
-leds = {'power-led': 17 if spi else 13, 'wlan-led': 15, 'usb2-led': 34 if spi else 8}
+# The LED service filters power-led and usb-prefixed names. portN is USB N.
+leds = {'pwr-led': 17 if spi else 13, 'wlan-led': 15, 'port2-led': 34 if spi else 8}
 if zn:
-    leds.update({'usb1-led': 35, 'phone-led': 24})
+    leds.update({'port1-led': 35, 'phone-led': 24})
 elif not spi:
-    leds.update({'usb1-led': 6, 'phone-led': 0})
+    leds.update({'port1-led': 6, 'phone-led': 0})
     leds.update({f'ether{i}-led': 42 + i for i in range(1, 5)})
 pon_leds = {'pon-registration': 18 if spi else 14, 'pon-los': 19 if spi else 16,
             'pon-online': 20 if spi else 5}
 require(sorted(names) == sorted(port_names + list(leds)), f'Invalid ros-name set {names}')
 expect('/leds', 'compatible', 'gpio-leds')
-expect('/leds/power-led', 'default-state', 'on')
+expect('/leds/pwr-led', 'default-state', 'on')
 pins = handles_for('/soc/system-controller@1fbf0200/pinctrl')
 for name, gpio in {**leds, **pon_leds}.items():
     node = '/leds/' + name
@@ -123,8 +124,10 @@ for name, gpio in {**leds, **pon_leds}.items():
     if name.startswith('ether'):
         expect(node, 'ros-trigger', 'iface-act')
         expect(node, 'ros-iface', name.split('-')[0])
+    elif name == 'pwr-led':
+        expect(node, 'ros-trigger', 'on')
     else:
-        expect(node, 'ros-trigger', 'on' if name == 'power-led' else 'off')
+        require(not has(node, 'ros-trigger'), f'{node} must be available for custom actions')
 print(board, 'RouterOS LEDs OK:', ', '.join(sorted(leds)))
 
 # Controller 0 shares its SuperSpeed lane with the HM2004-DU FPGA.

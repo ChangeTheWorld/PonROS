@@ -40,8 +40,8 @@
 			linux,default-trigger = "pon1-online";
 		};
 
-		power-led {
-			ros-name = "power-led";
+		pwr-led {
+			ros-name = "pwr-led";
 			ros-trigger = "on";
 			gpios = <&en7581_pinctrl 13 GPIO_ACTIVE_LOW>;
 			default-state = "on";
@@ -49,26 +49,22 @@
 
 		wlan-led {
 			ros-name = "wlan-led";
-			ros-trigger = "off";
 			gpios = <&en7581_pinctrl 15 GPIO_ACTIVE_LOW>;
 		};
 
 		phone-led {
 			ros-name = "phone-led";
-			ros-trigger = "off";
 			gpios = <&en7581_pinctrl 0 GPIO_ACTIVE_LOW>;
 		};
 
-		/* The panel marks the high-speed port USB1 and SuperSpeed USB2. */
-		usb1-led {
-			ros-name = "usb1-led";
-			ros-trigger = "off";
+		/* USB1 is fitted on stock CT boards. USB2 needs the SuperSpeed mod. */
+		port1-led {
+			ros-name = "port1-led";
 			gpios = <&en7581_pinctrl 6 GPIO_ACTIVE_LOW>;
 		};
 
-		usb2-led {
-			ros-name = "usb2-led";
-			ros-trigger = "off";
+		port2-led {
+			ros-name = "port2-led";
 			gpios = <&en7581_pinctrl 8 GPIO_ACTIVE_LOW>;
 		};
 
