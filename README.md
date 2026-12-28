@@ -6,7 +6,10 @@ ponros 将 Linux 5.6.3、RouterOS 7.25.3 arm64 NPK 和静态 Stage-1 组装为 R
 
 | TARGET | PROFILE | 输出 |
 | --- | --- | --- |
-| airoha/an7581 | fiberhome_hg5585f-ct | HG5585F-CT，RAMBoot FIT、Image 和 initramfs |
+| airoha/an7581 | fiberhome_hg5585f-ct | HG5585F-CT，GPY211 + 3×GE，RAMBoot / sysupgrade FIT |
+| airoha/an7581 | fiberhome_hg5585f-cu | HG5585F-CU，4×GE，RAMBoot / sysupgrade FIT |
+| airoha/an7581 | znxt_zn515xg-d | ZN515XG-D，EN8811H + 3×GE，RAMBoot / sysupgrade FIT |
+| airoha/an7581 | h3c_hm2004-du | HM2004-DU，EN8811H + 3×GE，RAMBoot / sysupgrade FIT |
 | armsr/generic | qemu_virt | QEMU virt，Image 和 initramfs，支持 PCI 与 MMIO |
 | airoha/an7583 | 预留 | 待添加设备 |
 
