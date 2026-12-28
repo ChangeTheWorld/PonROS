@@ -31,6 +31,14 @@
 	};
 };
 
+&usb0 {
+	status = "okay";
+};
+
+&usb0_phy {
+	status = "okay";
+};
+
 &spi_nand {
 	compatible = "esmt,f50l2g41xa", "spi-nand";
 };

@@ -95,6 +95,39 @@ eth = '/soc/ethernet@1fb50000'
 def handles_for(*nodes):
     return ' '.join(prop(node, 'phandle', 'x') for node in nodes)
 
+
+# Controller 0 shares its SuperSpeed lane with the HM2004-DU FPGA.
+# Controller 1 is USB2-only on all supported boards.
+for index, (mac, transceiver, irq) in enumerate((
+        (0x1fab0000, 0x1fac0000, 33), (0x1fad0000, 0x1fae0000, 150))):
+    host = f'/soc/usb@{mac:x}'
+    provider = f'/soc/phy@{transceiver:x}'
+    superspeed = index == 0
+    enabled = not superspeed or board != 'h3c,hm2004-du'
+    active(host, enabled)
+    active(provider, enabled)
+    expect(host, 'compatible', 'airoha,an7581-xhci mediatek,mtk-xhci')
+    expect(host, 'reg-names', 'mac ippc')
+    expect(host, 'reg', f'0 {mac:x} 0 3e00 0 {mac + 0x3e00:x} 0 100', 'x')
+    expect(host, 'interrupts', f'0 {irq} 4', 'u')
+    expect(host, 'vusb33-supply', handles_for('/regulator-usb-3v3'), 'x')
+    expect(host, 'vbus-supply', handles_for('/regulator-usb-vbus'), 'x')
+    expect(provider, 'compatible', 'airoha,an7581-usb-phy')
+    expect(provider, 'reg', f'0 {transceiver:x} 0 10000', 'x')
+    expect(provider, '#phy-cells', '1', 'u')
+    expect(provider, 'airoha,usb2-monitor-clk-sel', str(index + 1), 'u')
+    handle = handles_for(provider)
+    if superspeed:
+        expect(host, 'phys', f'{handle} 3 {handle} 4', 'x')
+        require(not has(host, 'mediatek,u3p-dis-msk'), 'Unexpected USB0 port mask')
+        expect(provider, 'airoha,scu', handles_for('/soc/clock-controller@1fb00000'), 'x')
+        expect(provider, 'airoha,serdes-port', '2', 'u')
+    else:
+        expect(host, 'phys', f'{handle} 3', 'x')
+        expect(host, 'mediatek,u3p-dis-msk', '1', 'u')
+        require(not has(provider, 'airoha,serdes-port'), 'USB1 must leave the SerDes free')
+print(board, 'USB hosts and PHYs OK')
+
 firmware = ' '.join(f'airoha/en7581_MT7916_npu_{part}.bin'
                     for part in ('rv32', 'data'))
 if (prop(npu, 'status') != 'okay' or
