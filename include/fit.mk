@@ -1,5 +1,5 @@
 FIT_DIR := $(BUILD_DIR)/fit
-UBI_NODE := /soc/nand-controller@1fa11000/nand@0/partitions/partition@20000
+UBI_NODE ?= /soc/nand-controller@1fa11000/nand@0/partitions/partition@20000
 
 .PHONY: ramboot.itb sysupgrade.itb
 ramboot.itb sysupgrade.itb: initramfs.cpio.xz kernel.bin
