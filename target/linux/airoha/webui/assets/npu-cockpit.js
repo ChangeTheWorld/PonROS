@@ -47,6 +47,12 @@
   ];
   const segments = (name, labels) =>
     `<div class="segments" data-group="${name}">${labels.map((label, i) => `<button aria-pressed="${i === 0}">${label}</button>`).join("")}</div>`;
+  const switches = [
+    ["npu-enable", "PPE Hardware Offload", "offload_enable", "set_offload"],
+    ["npu-wifi-enable", "Wi-Fi Offload", "wifi_offload_enable", "set_wifi_offload"],
+    ["npu-l2-enable", "L2 Bridge Offload", "l2_offload_enable", "set_l2_offload"],
+    ["npu-peer-enable", "Wi-Fi Peer Offload", "wifi_peer_enable", "set_wifi_peer_offload"],
+  ];
   function init() {
     root.innerHTML = `<div class="npu-wrap">
  <div class="titlebar"><div class="brand">${chip}<strong>NPU Offload</strong><span id="npu-device"></span></div>
@@ -54,14 +60,13 @@
  <select aria-label="Polling interval" id="npu-poll"><option value="2">2s</option><option value="3" selected>3s</option><option value="5">5s</option><option value="10">10s</option><option value="0">Pause</option></select>
  ${standalone ? '<a href="/webfig/">Open WebFig ↗</a>' : '<a class="d-lg-none" href="#WebFig">Open WebFig</a>'}</div></div>
  <div class="npu-panel controls"><div id="npu-system"></div><div class="tools">
- <button id="npu-enable" role="switch" aria-checked="false" disabled><i></i>PPE Hardware Offload</button>
- <button id="npu-wifi-enable" role="switch" aria-checked="false" disabled><i></i>Wi-Fi Offload</button>
+ ${switches.map(([id, label]) => `<button id="${id}" role="switch" aria-checked="false" disabled><i></i>${label}</button>`).join("")}
  <label>Min Pkts <select id="npu-min" disabled>${[1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1000].map((n) => `<option>${n}</option>`).join("")}</select></label>
  <button id="npu-flush" disabled>Flush Flow Table</button></div></div>
  <div id="npu-message" role="alert"></div>
  <div class="kpis"></div>
  <div class="plots">
- <section class="npu-panel"><div class="npu-row"><h2>Forwarding paths</h2><div class="tools"><button id="npu-merge" type="button" aria-pressed="${mergeDevices}" title="Merge IPv4 and IPv6 entries of the same device">Merge devices</button>${segments("mode", ["Clients", "SoC ports"])}</div></div><div class="diagram"></div></section>
+ <section class="npu-panel"><div class="npu-row"><h2>Forwarding paths</h2><div class="tools"><button id="npu-merge" type="button" aria-pressed="${mergeDevices}" title="Merge IPv4, IPv6 and L2B entries of the same device">Merge devices</button>${segments("mode", ["Clients", "SoC ports"])}</div></div><div class="diagram"></div></section>
  <section class="npu-panel"><div class="npu-row"><h2>Live trend</h2><select id="npu-metric" aria-label="Trend metric"><option>Throughput (Mbps)</option><option>Packet rate (Kpps)</option><option>Buffer & CPU (%)</option></select></div>
  <div class="trend"></div></section></div>
  <section class="npu-panel"><div class="npu-row"><h2>PSE queues</h2><small>Input / Output · Drops</small></div><div class="matrix"></div><div class="radios"></div></section>
@@ -81,9 +86,8 @@
       chart();
     };
     $("#npu-search").oninput = table;
-    $("#npu-enable").onclick = () => control({ action: "set_offload", enabled: !status.offload_enable });
-    $("#npu-wifi-enable").onclick = () =>
-      control({ action: "set_wifi_offload", enabled: !status.wifi_offload_enable });
+    for (const [id, , field, action] of switches)
+      $("#" + id).onclick = () => control({ action, enabled: !status[field] });
     $("#npu-flush").onclick = () => control({ action: "flush" });
     $("#npu-min").onchange = (e) => control({ action: "set_min_pkts", value: Number(e.target.value) });
     $(".clear").onclick = () => select("");
@@ -148,12 +152,13 @@
     return response.json();
   }
   function controls() {
-    const enabled = status.offload_enable;
     const min = $("#npu-min");
-    $("#npu-enable").setAttribute("aria-checked", String(!!enabled));
-    $("#npu-enable").disabled = $("#npu-flush").disabled = busy || enabled == null;
-    $("#npu-wifi-enable").setAttribute("aria-checked", String(!!status.wifi_offload_enable));
-    $("#npu-wifi-enable").disabled = busy || status.wifi_offload_enable == null;
+    for (const [id, , field] of switches) {
+      const button = $("#" + id);
+      button.setAttribute("aria-checked", String(!!status[field]));
+      button.disabled = busy || status[field] == null;
+    }
+    $("#npu-flush").disabled = busy || status.offload_enable == null;
     min.disabled = busy || status.offload_min_pkts == null;
     if (status.offload_min_pkts != null) {
       const v = String(status.offload_min_pkts);
@@ -271,7 +276,7 @@
         "PPE bound flows",
         fmt(p.bound_flows, 0),
         "BND",
-        `IPv4 ${fmt(p.ipv4_flows, 0)} · IPv6 ${fmt(p.ipv6_flows, 0)} · Wi-Fi ${fmt(p.wifi_flows ?? flows.wifi, 0)}`,
+        `IPv4 ${fmt(p.ipv4_flows, 0)} · IPv6 ${fmt(p.ipv6_flows, 0)} · Wi-Fi ${fmt(p.wifi_flows ?? flows.wifi, 0)}<br>L2B ${fmt(p.l2_flows ?? s.l2_flows, 0)} · Wi-Fi Peer ${fmt(p.wifi_peer_flows ?? s.wifi_peer_flows, 0)}`,
         `+${fmt(p.offload_adds, 0)} adds · −${fmt(p.offload_dels, 0)} dels · <span class="${p.offload_errs ? "rose" : ""}">${fmt(p.offload_errs, 0)} errors</span>`,
         pct(p.bound_flows, p.bound_flows + flows.unbound),
       ),
@@ -342,16 +347,24 @@
     const id = deviceId(f);
     if (!id) return "";
     if (mergeDevices) return id;
-    const fam = f.family === "IPv6" || f.family === "IPv4" ? f.family : "Other";
+    const fam = f.family || "Other";
     return `${id}|${fam}`;
+  }
+  function flowClients(f) {
+    if (f.family !== "L2B") return [f];
+    return ["src", "dst"].map((side) => ({
+      family: f.family,
+      hostname: f[side + "_hostname"],
+      client_mac: f[side + "_mac"],
+      client_ip: f[side],
+    }));
   }
   function stackBadge(families) {
     const v4 = families.has("IPv4"),
       v6 = families.has("IPv6");
-    if (v4 && v6) return { text: "v4+v6", cls: "dual" };
-    if (v6) return { text: "IPv6", cls: "v6" };
-    if (v4) return { text: "IPv4", cls: "v4" };
-    return null;
+    const ip = v4 && v6 ? "v4+v6" : v6 ? "IPv6" : v4 ? "IPv4" : "";
+    if (families.has("L2B")) return { text: ip ? ip + "·L2B" : "L2B", cls: "l2b" };
+    return ip ? { text: ip, cls: v4 && v6 ? "dual" : v6 ? "v6" : "v4" } : null;
   }
   function topology() {
     const compact = matchMedia("(max-width: 650px)").matches;
@@ -361,33 +374,41 @@
     const wifiActive = (t.ppe?.wifi_flows ?? flows.wifi) > 0;
     const hasWifi = wifiActive || t.radios?.length;
     const clients = new Map();
+    let wifiRate = 0;
     for (const f of flows.entries) {
-      if (f.state !== "BND" && !f.hostname && !f.client_ip) continue;
-      const key = client(f);
-      if (!key) continue;
-      if (!clients.has(key))
-        clients.set(key, {
-          key,
-          label: f.hostname || clientAddr(f),
-          rate: 0,
-          count: 0,
-          families: new Set(),
-          paths: [null, null, null],
-        });
-      const item = clients.get(key),
-        rate = f.rate_bps / 1e6;
-      if (f.hostname && item.label !== f.hostname) item.label = f.hostname;
-      if (f.family) item.families.add(f.family);
-      item.count++;
-      item.rate += rate;
-      item.paths[f.state !== "BND" ? 2 : (f.wifi ?? (f.band || f.egress === "Wi-Fi")) ? 1 : 0] += rate;
+      const rate = f.rate_bps / 1e6;
+      const wireless = f.wifi ?? (f.band || f.egress === "Wi-Fi");
+      const lane = f.state !== "BND" ? 2 : wireless ? 1 : 0;
+      if (lane === 1) wifiRate += rate;
+      const seen = new Set();
+      for (const endpoint of flowClients(f)) {
+        if (f.state !== "BND" && !endpoint.hostname && !endpoint.client_ip) continue;
+        const key = client(endpoint);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        if (!clients.has(key))
+          clients.set(key, {
+            key,
+            label: endpoint.hostname || clientAddr(endpoint),
+            rate: 0,
+            count: 0,
+            families: new Set(),
+            paths: [null, null, null],
+          });
+        const item = clients.get(key);
+        if (endpoint.hostname) item.label = endpoint.hostname;
+        item.families.add(f.family);
+        item.count++;
+        item.rate += rate;
+        item.paths[lane] += rate;
+      }
     }
     const activeClients = [...clients.values()]
       .sort((a, b) => Number(b.key === selected) - Number(a.key === selected) || b.rate - a.rate || b.count - a.count)
       .slice(0, 5);
     const lanes = [
       t.ppe?.hw_bytes != null ? t.hw_mbps : null,
-      [...clients.values()].reduce((sum, c) => sum + c.paths[1], 0),
+      wifiRate,
       t.mmio ? Math.max(0, t.mbps - t.hw_mbps) : null,
     ];
     const rate = (i) => (t.gdm?.[i] ? t.gdm[i].rx_mbps + t.gdm[i].tx_mbps : null);
@@ -401,7 +422,7 @@
           ["GDM1", switchPorts ? "Switch · " + switchPorts : "Switch", rate(0)],
           ...(gdm4 ? [["GDM4", "2.5G · " + gdm4, rate(3)]] : []),
         ]
-      : [["WAN", mbps(t.mmio ? t.mbps : null), t.mbps]];
+      : [[flows.entries.some((f) => f.family === "L2B") ? "LAN / WAN" : "WAN", mbps(t.mmio ? t.mbps : null), t.mbps]];
     const center = soc
       ? [
           ["PPE1 + PPE2", mbps(lanes[0])],
@@ -485,8 +506,9 @@
         const full = String(label);
         const tip = badge ? `${full} (${badge.text}, ${count} flows)` : full;
         const pickLabel = badge && !mergeDevices ? `${full} · ${badge.text}` : full;
+        const tagWidth = badge?.text.length > 5 ? 63 : 38;
         const subMarkup = badge
-          ? `<rect class="tag-bg tag-${badge.cls}" x="8" y="25" rx="4" width="38" height="14"/><text class="tag-txt tag-${badge.cls}" x="27" y="35">${esc(badge.text)}</text><text class="caption right" x="134" y="35">${esc(sub)}</text>`
+          ? `<rect class="tag-bg tag-${badge.cls}" x="8" y="25" rx="4" width="${tagWidth}" height="14"/><text class="tag-txt tag-${badge.cls}" x="${8 + tagWidth / 2}" y="35">${esc(badge.text)}</text><text class="caption right" x="134" y="35">${esc(sub)}</text>`
           : `<text class="caption" x="72" y="35">${esc(sub)}</text>`;
         nodes.push(
           `<g transform="translate(${col * step} ${y(i, list.length) - 23})" class="${col === 1 ? colors[i] : ""} ${highlight || (clickable && key === selected) ? "picked" : ""}" ${clickable ? `role="button" tabindex="0" data-client="${esc(key)}" data-label="${esc(pickLabel)}"` : ""}><title>${esc(tip)}</title><rect x="1" y="1" rx="7" width="142" height="44"/><text x="72" y="18">${esc(full.length > 17 ? full.slice(0, 16) + "…" : full)}</text>${subMarkup}</g>`,
@@ -543,13 +565,27 @@
       `<div class="npu-row"><b class="blue">${a} · ${fmt(rows.at(-1)?.[0])} ${unit}</b><b class="${metric === 2 ? "amber" : "green"}">${b} · ${fmt(rows.at(-1)?.[1])} ${unit}</b></div><svg viewBox="0 0 520 230">${svg}<text x="52" y="224">${rows.length} / 60 samples</text><text x="510" y="224" text-anchor="end">${rows.length > 1 ? fmt((history.at(-1).time - history[0].time) / 1000, 0) + " s elapsed" : ""}</text></svg>`;
   }
 
+  function flowCells(f) {
+    if (f.family === "L2B") {
+      const endpoints = flowClients(f).map(({ hostname, client_ip, client_mac }) => {
+        const name = hostname ? `<b class="blue">${esc(hostname)}</b> ` : "";
+        return `<span title="${esc(client_mac)}">${name}${esc(client_ip || client_mac)}</span>`;
+      });
+      const tags = f.vlan.filter(Boolean).map((tci) => tci & 4095);
+      const vlan = tags.length ? `<small>VLAN ${tags.join(" / ")}</small>` : "";
+      return `<td><b class="l2b">L2B</b>${vlan}</td><td>${endpoints.join(" → ")}</td>`;
+    }
+    const name = f.hostname ? `<b class="blue">${esc(f.hostname)} </b>` : "";
+    const signal = [f.band, f.rssi && f.rssi + " dBm"].filter(Boolean).join(" ");
+    return `<td>${esc(f.proto)} <small>${esc(f.family)}</small></td><td>${name}${esc(f.src)} → ${esc(f.dst)}<small>${esc(signal)}</small></td>`;
+  }
   function table() {
     const bnd = $('[data-group="filter"] button').getAttribute("aria-pressed") === "true";
     const query = $("#npu-search").value.trim().toLowerCase();
     const rows = flows.entries.filter(
       (f) =>
         (!bnd || f.state === "BND") &&
-        (!selected || client(f) === selected) &&
+        (!selected || flowClients(f).some((ep) => client(ep) === selected)) &&
         Object.values(f).join(" ").toLowerCase().includes(query),
     );
     $(".counts").textContent =
@@ -560,7 +596,7 @@
       rows
         .map(
           (f) =>
-            `<tr><td><b class="${f.state === "BND" ? "green" : "amber"}">${esc(f.state)}</b></td><td>${esc(f.proto)} <small>${esc(f.family)}</small></td><td>${f.hostname ? `<b class="blue">${esc(f.hostname)} </b>` : ""}${esc(f.src)} → ${esc(f.dst)}<small>${esc([f.band, f.rssi && f.rssi + " dBm"].filter(Boolean).join(" "))}</small></td><td>${esc(f.nat || "—")}</td><td title="${esc(f.pse_port)} · Q${f.nbq}">${esc(f.egress)}</td><td class="green">${fmt(f.rate_bps / 1e6, 3)}</td><td>${fmt(f.packets, 0)} / ${fmt(f.bytes, 0)}</td></tr>`,
+            `<tr><td><b class="${f.state === "BND" ? "green" : "amber"}">${esc(f.state)}</b></td>${flowCells(f)}<td>${esc(f.nat || "—")}</td><td title="${esc(f.pse_port)} · Q${f.nbq}">${esc(f.egress)}</td><td class="green">${fmt(f.rate_bps / 1e6, 3)}</td><td>${fmt(f.packets, 0)} / ${fmt(f.bytes, 0)}</td></tr>`,
         )
         .join("") ||
       `<tr><td colspan="7">${flows.available === false ? "PPE flow table unavailable" : "No matching flows"}</td></tr>`;

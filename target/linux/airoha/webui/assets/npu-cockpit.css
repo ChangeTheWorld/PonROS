@@ -30,6 +30,7 @@ body.npu-standalone {
   --blue: #0967ba;
   --green: #008364;
   --amber: #ac5b06;
+  --bridge: #7350ad;
   --rose: #ca294c;
   grid-area: cc;
   min-width: 0;
@@ -60,6 +61,7 @@ body.npu-standalone #npu-cockpit-root {
     --blue: #58c7ff;
     --green: #45e1ac;
     --amber: #ffc161;
+    --bridge: #c8aaff;
     --rose: #ff7896;
   }
 }
@@ -291,6 +293,18 @@ body.npu-standalone #npu-cockpit-root {
 }
 #npu-cockpit-root .diagram text.tag-dual {
   fill: var(--amber);
+}
+#npu-cockpit-root .diagram rect.tag-l2b {
+  fill: color-mix(in srgb, var(--bridge) 14%, transparent);
+}
+#npu-cockpit-root .diagram text.tag-l2b {
+  fill: var(--bridge);
+}
+#npu-cockpit-root td .l2b {
+  color: var(--bridge);
+  background: color-mix(in srgb, var(--bridge) 14%, transparent);
+  border-radius: 4px;
+  padding: 2px 5px;
 }
 #npu-merge {
   padding: 4px 10px;
