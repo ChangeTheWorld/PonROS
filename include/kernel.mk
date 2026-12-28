@@ -40,5 +40,5 @@ ifneq ($(DRIVER_SYMBOLS),)
 	for symbol in $(DRIVER_SYMBOLS); do grep -Fw "$$symbol" "$(OBJ)/System.map"; done
 endif
 ifneq ($(DEVICE_DTS),)
-	python3 scripts/check_dtb.py "$(DTB)"
+	python3 scripts/check_dtb.py "$(DTB)" --mode raw --board "$(firstword $(DEVICE_SUPPORTED_DEVICES))"
 endif

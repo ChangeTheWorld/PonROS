@@ -1,101 +1,234 @@
 #!/usr/bin/env python3
-"""Audit RAMBoot properties after phandle resolution by dtc."""
+"""Audit the resolved AN7581 tree, including indexed factory consumers."""
+import argparse
 import re
 import subprocess
 import sys
+from functools import lru_cache
 
-tree = subprocess.check_output(
-    ['dtc', '-q', '-I', 'dtb', '-O', 'dts', sys.argv[1]], text=True)
+# External PHY (address, ID, reset GPIO), calibration and serial offsets.
+GPY = (7, '67c9.de10', 34)
+AIR = (15, '03a2.a411', 31)
+BOARDS = {
+    'fiberhome,hg5585f-ct': (GPY, 0, 0x2010),
+    'fiberhome,hg5585f-cu': (None, 0, 0x2010),
+    'znxt,zn515xg-d': (AIR, 0x1c0400, 0x141063),
+    'h3c,hm2004-du': (AIR, 0x2000, 0x60),
+}
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('dtb')
+parser.add_argument('--mode', choices=('raw', 'ramboot', 'sysupgrade'))
+parser.add_argument('--board', choices=BOARDS)
+args = parser.parse_args()
+
+
+def require(condition, message):
+    if not condition:
+        sys.exit(message)
+
+
+def fdt(*options):
+    return subprocess.check_output(['fdtget', *options], text=True).strip()
+
+
+@lru_cache(None)
+def prop(node, name, kind='s'):
+    return fdt('-t', kind, args.dtb, node, name)
+
+
+def expect(node, name, value, kind='s'):
+    actual = prop(node, name, kind)
+    require(actual == value, f'{node}/{name}: expected {value!r}, got {actual!r}')
+
+
+def has(node, name):
+    return name in fdt('-p', args.dtb, node).split()
+
+
+def active(node, enabled=True):
+    status = fdt('-d', 'okay', args.dtb, node, 'status')
+    require(status == ('okay' if enabled else 'disabled'), f'{node}: status {status}')
+
+
+board = prop('/', 'compatible').split()[0]
+require(board in BOARDS and args.board in (None, board), f'Unexpected board {board}')
+phy, cal_offset, serial_offset = BOARDS[board]
+spi = phy == AIR
+zn = board == 'znxt,zn515xg-d'
+tree = subprocess.check_output(['dtc', '-q', '-I', 'dtb', '-O', 'dts', args.dtb], text=True)
 names = re.findall(r'^\s*ros-name\s*=\s*"([^"]+)";', tree, re.M)
-if not names or len(names) != len(set(names)):
-    sys.exit('Missing or duplicate ros-name')
-handles = {int(h, 0) for h in re.findall(
-    r'^\s*(?:linux,)?phandle = <(\w+)>;', tree, re.M)}
-for prop in ('memory-region', 'nvmem-cells'):
-    for value in re.findall(rf'^\s*{prop}\s*(=[^;]*);', tree, re.M):
-        cells = re.fullmatch(r'=\s*<([^>]+)>', value)
-        if not cells or any(int(h, 0) not in handles for h in cells[1].split()):
-            sys.exit(f'Invalid {prop} {value}')
-print('DTB ros-name:', ', '.join(sorted(names)))
+require(sorted(names) == ['ether1', 'ether2', 'ether3', 'ether4', 'pon1'], f'Invalid ports {names}')
+require(not any(has('/aliases', a) for a in ('ethernet0', 'ethernet1')), 'Ethernet aliases')
+require('fmcs' not in tree and 'fttr0' not in tree, 'Unexpected FTTR wiring')
 
-if 'fiberhome,hg5585f-ct' in tree:
-    def prop(node, name, kind='s'):
-        return subprocess.check_output(
-            ['fdtget', '-t', kind, sys.argv[1], node, name], text=True).strip()
+# dtc prints one node per block. Associate each handle with its own argument count.
+handles = {}
+stack = []
+for line in tree.splitlines():
+    line = line.strip()
+    if line.endswith('{'):
+        stack.append({})
+    elif line == '};':
+        node = stack.pop()
+        if 'phandle' in node:
+            handles[node['phandle']] = node.get('#nvmem-cell-cells', 0)
+    elif match := re.fullmatch(r'(?:linux,)?(phandle|#nvmem-cell-cells) = <(\w+)>;', line):
+        stack[-1][match[1]] = int(match[2], 0)
+for key, value in re.findall(r'^\s*(memory-region|nvmem-cells) = ([^;]+);', tree, re.M):
+    require(re.fullmatch(r'<[\w ]+>', value), f'Malformed {key}: {value}')
+    words = [int(x, 0) for x in value[1:-1].split()]
+    index = 0
+    while index < len(words):
+        handle = words[index]
+        require(handle in handles, f'Bad {key} handle {handle}')
+        count = handles[handle] if key == 'nvmem-cells' else 0
+        index += 1 + count
+        require(count <= 1 and index <= len(words), f'Invalid arguments in {key}: {value}')
 
-    npu = '/soc/npu@1e900000'
-    binary = '/reserved-memory/npu-binary@84000000'
-    pkt = '/reserved-memory/npu-pkt@94000000'
-    ba = '/reserved-memory/npu-ba@95000000'
-    wifi = '/soc/pcie@1fc20000/pcie@0,0/wifi@0,0'
-    eth = '/soc/ethernet@1fb50000'
+npu = '/soc/npu@1e900000'
+binary = '/reserved-memory/npu-binary@84000000'
+pkt = '/reserved-memory/npu-pkt@94000000'
+ba = '/reserved-memory/npu-ba@95000000'
+wifi = '/soc/pcie@1fc20000/pcie@0,0/wifi@0,0'
+eth = '/soc/ethernet@1fb50000'
 
-    def handles_for(*nodes):
-        return ' '.join(prop(node, 'phandle', 'x') for node in nodes)
+def handles_for(*nodes):
+    return ' '.join(prop(node, 'phandle', 'x') for node in nodes)
 
-    firmware = ' '.join(f'airoha/en7581_MT7916_npu_{part}.bin'
-                        for part in ('rv32', 'data'))
-    if (prop(npu, 'status') != 'okay' or
-            prop(npu, 'firmware-name') != firmware or
-            prop(npu, 'memory-region-names') != 'binary pkt ba' or
-            prop(npu, 'memory-region', 'x') != handles_for(binary, pkt, ba) or
-            prop(pkt, 'reg', 'x') != '0 94000000 0 1000000' or
-            prop(ba, 'reg', 'x') != '0 95000000 0 200000' or
-            any(prop(node, 'no-map', 'x') for node in (pkt, ba)) or
-            prop(wifi, 'airoha,npu', 'x') != handles_for(npu) or
-            prop(wifi, 'airoha,eth', 'x') != handles_for(eth) or
-            prop(eth, 'airoha,wed', 'x') != handles_for(
-                '/soc/wed@1fa02000', '/soc/wed@1fa03000') or
-            prop(binary, 'reg', 'x') != '0 84000000 0 a00000' or
-            prop(npu, 'airoha,npu-mt7916-rx', 'x')):
-        sys.exit('Invalid HG5585F-CT NPU firmware or memory configuration')
-    print('DTB MT7916 NPU enabled with binary, pkt, ba and PCIe1 WED links')
+firmware = ' '.join(f'airoha/en7581_MT7916_npu_{part}.bin'
+                    for part in ('rv32', 'data'))
+if (prop(npu, 'status') != 'okay' or
+        prop(npu, 'firmware-name') != firmware or
+        prop(npu, 'memory-region-names') != 'binary pkt ba' or
+        prop(npu, 'memory-region', 'x') != handles_for(binary, pkt, ba) or
+        prop(pkt, 'reg', 'x') != '0 94000000 0 1000000' or
+        prop(ba, 'reg', 'x') != '0 95000000 0 200000' or
+        any(prop(node, 'no-map', 'x') for node in (pkt, ba)) or
+        prop(wifi, 'airoha,npu', 'x') != handles_for(npu) or
+        prop(wifi, 'airoha,eth', 'x') != handles_for(eth) or
+        prop(eth, 'airoha,wed', 'x') != handles_for(
+            '/soc/wed@1fa02000', '/soc/wed@1fa03000') or
+        prop(binary, 'reg', 'x') != '0 84000000 0 a00000' or
+        prop(npu, 'airoha,npu-mt7916-rx', 'x')):
+    sys.exit('Invalid NPU firmware or memory configuration')
+print('DTB MT7916 NPU enabled with binary, pkt, ba and PCIe1 WED links')
 
-    partitions = '/soc/nand-controller@1fa11000/nand@0/partitions'
-    bl2 = partitions + '/partition@0'
-    ubi = partitions + '/partition@20000'
-    factory = ubi + '/volumes/ubi-volume-factory'
-    eeprom = factory + '/eeprom@1000'
-    args = prop('/chosen', 'bootargs').split()
-    readonly = subprocess.check_output(
-        ['fdtget', '-p', sys.argv[1], ubi], text=True).split()
-    if (prop(bl2, 'label') != 'bl2' or prop(bl2, 'reg', 'x') != '0 20000' or
-            prop(bl2, 'read-only', 'x') or prop(ubi, 'label') != 'ubi' or
-            prop(ubi, 'reg', 'x') != '20000 0' or
-            ('read-only' in readonly) != ('ponros.persist=0' in args) or
-            prop(factory, 'volname') != 'factory' or
-            prop(eeprom, 'reg', 'x') != '1000 1000' or
-            prop(wifi, 'nvmem-cells', 'x') != handles_for(eeprom) or
-            prop(wifi, 'nvmem-cell-names') != 'eeprom'):
-        sys.exit('Invalid BL2, UBI or factory EEPROM layout')
-    print('DTB BL2 read-only, factory EEPROM OK, UBI',
-          'read-only' if 'read-only' in readonly else 'writable')
 
-    i2c = '/soc/i2c0@1fbf8000'
-    bosa = i2c + '/optical-front-end@51'
-    pcs = '/soc/pcs@1fa08000'
-    xpon = '/soc/ethernet@1fb64000'
-    gdm2 = eth + '/ethernet@2'
-    calibration = factory + '/calibration@0'
-    serial = factory + '/pon-serial@2010'
-    mac = factory + '/mac-address@2000'
-    if (any(prop(node, 'status') != 'okay'
-            for node in (i2c, bosa, pcs, xpon, gdm2)) or
-            prop(i2c, 'clocks', 'x') != handles_for('/soc/i2cclock') or
-            prop('/soc/i2cclock', 'status') != 'okay' or
-            prop(bosa, 'reg', 'x') != '51' or
-            prop(bosa, 'tx-disable-gpios', 'x').split()[1:] != ['26', '0'] or
-            prop(bosa, 'nvmem-cells', 'x') != handles_for(calibration) or
-            prop(xpon, 'optical-front-end', 'x') != handles_for(bosa) or
-            prop(xpon, 'data-path', 'x') != handles_for(gdm2) or
-            prop(xpon, 'nvmem-cells', 'x') != handles_for(serial) or
-            any(prop(node, 'pcs-handle', 'x') != handles_for(pcs)
-                for node in (xpon, gdm2)) or
-            prop(gdm2, 'airoha,pon-data-path', 'x') or
-            prop(gdm2, 'ros-name') != 'pon1' or
-            prop(gdm2, 'nvmem-cells', 'x') != handles_for(mac) or
-            prop(calibration, 'reg', 'x') != '0 800' or
-            prop(mac, 'reg', 'x') != '2000 6' or
-            prop(serial, 'reg', 'x') != '2010 8'):
-        sys.exit('Invalid HG5585F-CT PON wiring or factory cells')
-    print('DTB PON I2C0 BOSA, PCS, xPON, GDM2 pon1 and factory cells OK')
+switch = '/soc/switch@1fb58000'
+mdio = switch + '/mdio'
+gdm1, gdm2, gdm4 = [eth + '/ethernet@' + i for i in '124']
+for path in (eth, switch, gdm1, '/soc/pcie@1fc00000', '/soc/pcie@1fc20000', wifi):
+    active(path)
+active(gdm4, bool(phy))
+if phy:
+    address, phy_id, reset = phy
+    external = f'{mdio}/ethernet-phy@{address:x}'
+    active(external)
+    expect(external, 'compatible', 'ethernet-phy-id' + phy_id)
+    expect(external, 'reg', str(address), 'u')
+    require(prop(external, 'reset-gpios', 'u').split()[1:] == [str(reset), '1'], 'PHY reset')
+    expect(gdm4, 'phy-handle', handles_for(external), 'x')
+    expect(gdm4, 'phy-mode', '2500base-x')
+    expect(gdm4, 'ros-name', 'ether1')
+ports = [f'{switch}/ports/port@{i}' for i in range(1, 5)]
+for i, port in enumerate(ports, 1):
+    enabled = i > 1 or not phy
+    internal = f'{mdio}/ethernet-phy@{8+i:x}'
+    active(port, enabled)
+    active(internal, enabled)
+    expect(port, 'phy-handle', handles_for(internal), 'x')
+    expect(internal, 'reg', str(8+i), 'u')
+    if enabled:
+        expect(port, 'ros-name', f'ether{i}')
+print(board, 'ports OK:', ', '.join(sorted(names)))
+
+pnand = '/soc/nand-controller@1fa11000'
+snfi = '/soc/spi@1fa10000'
+active(snfi, spi)
+active(pnand, not spi)
+nand = (snfi if spi else pnand) + '/nand@0'
+if spi:
+    expect(nand, 'compatible', 'esmt,f50l2g41xa spi-nand' if zn else 'spi-nand')
+    expect(nand, 'nand-ecc-engine', handles_for(nand), 'x')
+bl2 = nand + '/partitions/partition@0'
+ubi = nand + '/partitions/partition@20000'
+factory = ubi + '/volumes/ubi-volume-factory'
+expect(bl2, 'label', 'bl2')
+expect(bl2, 'reg', '0 20000', 'x')
+expect(bl2, 'read-only', '', 'x')
+expect(ubi, 'label', 'ubi')
+expect(ubi, 'reg', '20000 0', 'x')
+expect(factory, 'volname', 'factory')
+boot = prop('/chosen', 'bootargs').split()
+flags = [arg for arg in boot if arg.startswith('ponros.persist=')]
+modes = {'raw': [], 'ramboot': ['ponros.persist=0'], 'sysupgrade': ['ponros.persist=1']}
+mode = args.mode or next((k for k, v in modes.items() if flags == v), None)
+require(mode and flags == modes[mode] and 'ubi.mtd=ubi' in boot, 'Invalid UBI bootargs')
+require(has(ubi, 'read-only') == (mode == 'ramboot'), f'Invalid {mode} UBI protection')
+print(mode, 'BL2 read-only, UBI', 'read-only' if mode == 'ramboot' else 'writable')
+
+
+def cell(name, offset, size, indexed=False):
+    path = f'{factory}/{name}@{offset:x}'
+    expect(path, 'reg', f'{offset:x} {size:x}', 'x')
+    if indexed:
+        expect(path, 'compatible', 'mac-base')
+        expect(path, '#nvmem-cell-cells', '1', 'u')
+    else:
+        require(not has(path, '#nvmem-cell-cells'), f'Unexpected argument on {path}')
+    return handles_for(path)
+
+
+def bind(node, ref, name='mac-address'):
+    expect(node, 'nvmem-cell-names', name)
+    expect(node, 'nvmem-cells', ref, 'x')
+
+
+i2c = '/soc/i2c0@1fbf8000'
+clock = '/soc/i2cclock'
+addr = '50' if spi else '51'
+bosa = i2c + '/optical-front-end@' + addr
+pcs = '/soc/pcs@1fa08000'
+xpon = '/soc/ethernet@1fb64000'
+for path in (clock, i2c, bosa, pcs, xpon, gdm2):
+    active(path)
+expect(i2c, 'clocks', handles_for(clock), 'x')
+expect(bosa, 'reg', addr, 'x')
+frontend = 'airoha,en7572' if spi else 'airoha,paged-bosa'
+require(frontend in prop(bosa, 'compatible').split(), 'Wrong BOSA')
+require(prop(bosa, 'tx-disable-gpios', 'x').split()[1:] == ['26', '0'], 'TX disable GPIO')
+expect(xpon, 'optical-front-end', handles_for(bosa), 'x')
+expect(xpon, 'data-path', handles_for(gdm2), 'x')
+for path in (xpon, gdm2):
+    expect(path, 'pcs-handle', handles_for(pcs), 'x')
+expect(gdm2, 'airoha,pon-data-path', '', 'x')
+expect(gdm2, 'ros-name', 'pon1')
+bind(bosa, cell('calibration', cal_offset, 512 if spi else 2048), 'calibration')
+bind(xpon, cell('pon-serial', serial_offset, 12 if spi else 8), 'pon-serial')
+require(has(wifi, 'mediatek,eeprom-merge-otp') == spi, 'Invalid iCal selection')
+if zn:
+    require(not has(wifi, 'nvmem-cells'), 'ZN515 requires firmware template')
+else:
+    bind(wifi, cell('eeprom', 0x1000, 4096), 'eeprom')
+if spi:
+    if zn:
+        base = cell('mac-address', 0x141024, 12, True)
+        bind(gdm1, base + ' 0')
+        bind(gdm2, base + ' 0')
+        bind(gdm4, base + ' 1')
+        bands = [base + ' 4', base + ' 5']
+    else:
+        base = cell('base-mac', 0x10, 6, True)
+        bind(gdm1, cell('mac-eth0', 0x20, 6))
+        bind(gdm2, cell('mac-pon0', 0x30, 6))
+        bind(gdm4, base + ' 0')
+        bands = [cell('mac-24g', 0x50, 6), cell('mac-5g', 0x40, 6)]
+    for offset, port in enumerate(ports[1:], 6):
+        bind(port, f'{base} {offset}')
+    for index, ref in enumerate(bands):
+        band = f'{wifi}/band@{index}'
+        expect(band, 'reg', str(index), 'u')
+        bind(band, ref)
+else:
+    bind(gdm2, cell('mac-address', 0x2000, 6))
+print(frontend, 'I2C, PCS, PON, factory and radio consumers OK')

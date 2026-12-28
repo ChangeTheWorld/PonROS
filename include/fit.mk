@@ -10,7 +10,7 @@ ramboot.itb sysupgrade.itb: initramfs.cpio.xz kernel.bin
 		args=$$(fdtget board.dtb /chosen bootargs); \
 		fdtput -t s board.dtb /chosen bootargs "$$args ponros.persist=$(if $(filter sysupgrade.itb,$@),1,0)"; \
 		if [[ "$@" == ramboot.itb ]]; then fdtput board.dtb "$(UBI_NODE)" read-only; fi; \
-		python3 "$(CURDIR)/scripts/check_dtb.py" board.dtb; \
+		python3 "$(CURDIR)/scripts/check_dtb.py" board.dtb --mode "$(@:%.itb=%)" --board "$(firstword $(DEVICE_SUPPORTED_DEVICES))"; \
 		cp "$(PRODUCT)-initramfs.cpio.xz" initrd.cpio.xz; \
 		sed -e 's/@PROFILE@/$(PROFILE)/g' -e 's/@LOADADDR@/$(KERNEL_LOADADDR)/g' \
 			"$(CURDIR)/include/ramboot.its.in" > fit.its; \
