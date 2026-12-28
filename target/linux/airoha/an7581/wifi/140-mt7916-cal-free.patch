@@ -1,0 +1,206 @@
+From: pbs05 <27010143+pbs05@users.noreply.github.com>
+Subject: [PATCH] wifi: mt76: mt7915: merge MT7916 cal-free OTP data
+
+Some MT7916 boards store a generic 4096-byte EEPROM template in the root
+filesystem and keep only per-chip iCal fields in eFuse.  Add the MT7916 field
+map and gate the merge with the existing
+mediatek,eeprom-merge-otp device-tree property.
+
+Source: PonWrt package/kernel/mt76/patches/110-mt7915-add-mt7916-cal-free-merge.patch
+Adapt MCU block output and template selection for backports 6.1.110.
+
+Signed-off-by: pbs05 <27010143+pbs05@users.noreply.github.com>
+
+--- a/drivers/net/wireless/mediatek/mt76/mt7915/mt7915.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7915/mt7915.h
+@@ -502,5 +502,5 @@
+ 				   void *data, u32 field);
+ int mt7915_mcu_set_eeprom(struct mt7915_dev *dev);
+-int mt7915_mcu_get_eeprom(struct mt7915_dev *dev, u32 offset);
++int mt7915_mcu_get_eeprom(struct mt7915_dev *dev, u32 offset, u8 *buf);
+ int mt7915_mcu_get_eeprom_free_block(struct mt7915_dev *dev, u8 *block_num);
+ int mt7915_mcu_set_mac(struct mt7915_dev *dev, int band, bool enable,
+--- a/drivers/net/wireless/mediatek/mt76/mt7915/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7915/mcu.c
+@@ -2784,5 +2784,5 @@
+ }
+ 
+-int mt7915_mcu_get_eeprom(struct mt7915_dev *dev, u32 offset)
++int mt7915_mcu_get_eeprom(struct mt7915_dev *dev, u32 offset, u8 *buf)
+ {
+ 	struct mt7915_mcu_eeprom_info req = {
+@@ -2793,5 +2793,4 @@
+ 	struct sk_buff *skb;
+ 	int ret;
+-	u8 *buf;
+ 
+ 	ret = mt76_mcu_send_and_get_msg(&dev->mt76,
+@@ -2802,9 +2801,11 @@
+ 
+ 	res = (struct mt7915_mcu_eeprom_info *)skb->data;
+-	buf = dev->mt76.eeprom.data + le32_to_cpu(res->addr);
+-	memcpy(buf, res->data, MT7915_EEPROM_BLOCK_SIZE);
++	if (skb->len < sizeof(*res) || res->addr != req.addr)
++		ret = -EIO;
++	else
++		memcpy(buf, res->data, MT7915_EEPROM_BLOCK_SIZE);
+ 	dev_kfree_skb(skb);
+ 
+-	return 0;
++	return ret;
+ }
+ 
+--- a/drivers/net/wireless/mediatek/mt76/mt7915/eeprom.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7915/eeprom.c
+@@ -3,4 +3,5 @@
+ 
+ #include <linux/firmware.h>
++#include <linux/of.h>
+ #include "mt7915.h"
+ #include "eeprom.h"
+@@ -82,5 +83,5 @@
+ 		return ret;
+ 
+-	if (!fw || !fw->data) {
++	if (!fw || !fw->data || fw->size < mt7915_eeprom_size(dev)) {
+ 		dev_err(dev->mt76.dev, "Invalid default bin\n");
+ 		ret = -EINVAL;
+@@ -97,4 +98,110 @@
+ }
+ 
++static int mt7916_read_otp_byte(struct mt7915_dev *dev, u16 offset, u8 *val)
++{
++	u8 block[MT7915_EEPROM_BLOCK_SIZE];
++	int ret;
++
++	/*
++	 * MCU returns one 16-byte logical eFuse block. An all-0xff block is empty;
++	 * individual 0x00/0xff bytes in a programmed block remain valid.
++	 */
++	ret = mt7915_mcu_get_eeprom(dev, offset, block);
++	if (ret)
++		return ret;
++
++	if (!memchr_inv(block, 0xff, sizeof(block)))
++		return -ENODATA;
++
++	*val = block[offset % MT7915_EEPROM_BLOCK_SIZE];
++	return 0;
++}
++
++static int mt7916_merge_cal_free_otp(struct mt7915_dev *dev)
++{
++	static const u16 common_offsets[] = {
++		0x030, 0x031, 0x034, 0x035, 0x036,
++		0x038, 0x03c, 0x03a, 0x03d, 0x044,
++		0x046, 0x0c8, 0x0c9, 0x0ca, 0x0cb,
++		0x0cc, 0x0cd, 0x0ce, 0x0cf, 0x0e0,
++	};
++	static const u16 adie_v1_offsets[] = {
++		0x24c, 0x24d, 0x24e, 0x24f, 0x250, 0x251,
++		0x253, 0x255, 0x257, 0x259,
++		0x990, 0x991, 0x994, 0x995,
++		0x9a6, 0x9a8, 0x9aa,
++	};
++	struct device_node *np = dev->mt76.dev->of_node;
++	u8 common_data[ARRAY_SIZE(common_offsets)];
++	u8 adie_data[ARRAY_SIZE(adie_v1_offsets)];
++	u8 *eeprom = dev->mt76.eeprom.data;
++	u8 adie_version, value, adie_type;
++	int i, ret;
++
++	if (!is_mt7916(&dev->mt76) || !np ||
++	    !of_property_read_bool(np, "mediatek,eeprom-merge-otp"))
++		return 0;
++
++	/*
++	 * Read and validate every field before updating the template so the
++	 * merge commits as one complete calibration set.
++	 */
++	for (i = 0; i < ARRAY_SIZE(common_offsets); i++) {
++		ret = mt7916_read_otp_byte(dev, common_offsets[i],
++					   &common_data[i]);
++		if (ret)
++			return ret;
++	}
++
++	ret = mt7916_read_otp_byte(dev, 0x9a0, &adie_version);
++	if (ret)
++		return ret;
++
++	/* The field map defines A-Die iCal version 1. */
++	if (adie_version != 1)
++		return -EINVAL;
++
++	for (i = 0; i < ARRAY_SIZE(adie_v1_offsets); i++) {
++		ret = mt7916_read_otp_byte(dev, adie_v1_offsets[i],
++					   &adie_data[i]);
++		if (ret)
++			return ret;
++	}
++
++	for (i = 0; i < ARRAY_SIZE(common_offsets); i++)
++		eeprom[common_offsets[i]] = common_data[i];
++
++	eeprom[0x9a0] = adie_version;
++	for (i = 0; i < ARRAY_SIZE(adie_v1_offsets); i++)
++		eeprom[adie_v1_offsets[i]] = adie_data[i];
++
++	/*
++	 * A-Die v1 folds type bits from 0x9a6[6:3] into 0x9a8.
++	 * Apply this transform after copying the calibration fields.
++	 */
++	value = eeprom[0x9a8] & 0x7f;
++	adie_type = (eeprom[0x9a6] >> 3) & 0xf;
++	if (value <= 0x29) {
++		switch (adie_type) {
++		case 4:
++			value += 19;
++			break;
++		case 8:
++			value += 38;
++			break;
++		case 12:
++			value += 57;
++			break;
++		default:
++			break;
++		}
++		if (adie_type == 4 || adie_type == 8 || adie_type == 12)
++			eeprom[0x9a8] = value | 0x80;
++	}
++
++	dev_info(dev->mt76.dev, "merged MT7916 iCal data from eFuse\n");
++	return 0;
++}
++
+ static int mt7915_eeprom_load(struct mt7915_dev *dev)
+ {
+@@ -105,4 +212,8 @@
+ 	if (ret < 0)
+ 		return ret;
++
++	if (!ret && is_mt7916(&dev->mt76) &&
++	    of_property_read_bool(dev->mt76.dev->of_node, "mediatek,eeprom-merge-otp"))
++		return mt7915_eeprom_load_default(dev);
+ 
+ 	if (ret) {
+@@ -124,5 +235,6 @@
+ 		block_num = DIV_ROUND_UP(eeprom_size, eeprom_blk_size);
+ 		for (i = 0; i < block_num; i++) {
+-			ret = mt7915_mcu_get_eeprom(dev, i * eeprom_blk_size);
++			ret = mt7915_mcu_get_eeprom(dev, i * eeprom_blk_size,
++						    dev->mt76.eeprom.data + i * eeprom_blk_size);
+ 			if (ret < 0)
+ 				return ret;
+@@ -240,4 +352,10 @@
+ 		if (ret)
+ 			return ret;
++	}
++
++	ret = mt7916_merge_cal_free_otp(dev);
++	if (ret) {
++		dev_err(dev->mt76.dev, "failed to merge MT7916 iCal: %d\n", ret);
++		return ret;
+ 	}
+ 
