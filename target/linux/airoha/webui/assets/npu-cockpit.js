@@ -391,10 +391,15 @@
       t.mmio ? Math.max(0, t.mbps - t.hw_mbps) : null,
     ];
     const rate = (i) => (t.gdm?.[i] ? t.gdm[i].rx_mbps + t.gdm[i].tx_mbps : null);
+    const { gdm1 = [], gdm4 } = status.ethernet ?? {};
+    const firstPort = Number(gdm1[0]?.slice(5));
+    const switchPorts = gdm1.length > 1 && gdm1.every((name, i) => name === "ether" + (firstPort + i))
+      ? gdm1[0] + "–" + (firstPort + gdm1.length - 1)
+      : gdm1.join(", ");
     const left = soc
       ? [
-          ["GDM1", status.model?.includes("5585") ? "Switch · ether2–4" : "Switch", rate(0)],
-          ["GDM4", status.model?.includes("5585") ? "2.5G · ether1" : "Ethernet", rate(3)],
+          ["GDM1", switchPorts ? "Switch · " + switchPorts : "Switch", rate(0)],
+          ...(gdm4 ? [["GDM4", "2.5G · " + gdm4, rate(3)]] : []),
         ]
       : [["WAN", mbps(t.mmio ? t.mbps : null), t.mbps]];
     const center = soc

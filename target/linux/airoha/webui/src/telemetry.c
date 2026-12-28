@@ -229,6 +229,7 @@ void status(FILE *out, const char *auth) {
     }
     fprintf(out, "{\"soc\":\"%s\",\"model\":", soc);
     string_file(out, DT "model");
+    ethernet_ports(out);
     fputs(",\"hostname\":", out);
     string_file(out, "/proc/sys/kernel/hostname");
     fputs(",\"kernel\":", out);

@@ -132,12 +132,22 @@ static char interfaces[7][32];
 
 void init_ports(void) {
     for (size_t i = 0; i < COUNT(interfaces); i++) {
-        char path[160];
+        char node[128], path[160], status[16];
         if (i == 6)
-            snprintf(path, sizeof(path), DT "soc/ethernet@1fb50000/ethernet@4/ros-name");
+            snprintf(node, sizeof(node), DT "soc/ethernet@1fb50000/ethernet@4");
         else
-            snprintf(path, sizeof(path), DT "soc/switch@1fb58000/ports/port@%zu/ros-name", i);
+            snprintf(node, sizeof(node), DT "soc/switch@1fb58000/ports/port@%zu", i);
+        snprintf(path, sizeof(path), "%s/status", node);
         FILE *file = fopen(path, "r");
+        if (file) {
+            bool enabled = fgets(status, sizeof(status), file) &&
+                           (!strcmp(status, "okay") || !strcmp(status, "ok"));
+            fclose(file);
+            if (!enabled)
+                continue;
+        }
+        snprintf(path, sizeof(path), "%s/ros-name", node);
+        file = fopen(path, "r");
         if (!file)
             continue;
         if (!fgets(interfaces[i], sizeof(interfaces[i]), file))
@@ -146,11 +156,30 @@ void init_ports(void) {
     }
 }
 
+void ethernet_ports(FILE *out) {
+    fputs(",\"ethernet\":{\"gdm1\":[", out);
+    bool first = true;
+    for (int i = 0; i < 6; i++) {
+        if (!*interfaces[i])
+            continue;
+        if (!first)
+            fputc(',', out);
+        quote(out, interfaces[i]);
+        first = false;
+    }
+    fputs("],\"gdm4\":", out);
+    if (*interfaces[6])
+        quote(out, interfaces[6]);
+    else
+        fputs("null", out);
+    fputc('}', out);
+}
+
 static const char *egress(const struct flow *f) {
     if (port(f) == 2)
         return "pon1";
     if (port(f) == 9)
-        return *interfaces[6] ? interfaces[6] : "ether1";
+        return *interfaces[6] ? interfaces[6] : "GDM4";
     if (port(f) == 1) {
         for (int i = 0; i < 6; i++)
             if ((f->etype & 0x7fff) == (1u << i) && *interfaces[i])

@@ -43,6 +43,7 @@ static inline void quote(FILE *out, const char *s) {
 void init_hardware(void);
 int pon_flows(void);
 void init_ports(void);
+void ethernet_ports(FILE *out);
 void status(FILE *, const char *);
 void telemetry(FILE *);
 void flows(FILE *, const char *);
