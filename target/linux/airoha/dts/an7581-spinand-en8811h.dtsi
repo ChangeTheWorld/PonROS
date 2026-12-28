@@ -22,8 +22,9 @@
 	leds {
 		compatible = "gpio-leds";
 
-		power {
-			label = "power";
+		power-led {
+			ros-name = "power-led";
+			ros-trigger = "on";
 			gpios = <&en7581_pinctrl 17 GPIO_ACTIVE_LOW>;
 			default-state = "on";
 		};
@@ -46,13 +47,15 @@
 			linux,default-trigger = "pon1-online";
 		};
 
-		wlan {
-			label = "wlan";
+		wlan-led {
+			ros-name = "wlan-led";
+			ros-trigger = "off";
 			gpios = <&en7581_pinctrl 15 GPIO_ACTIVE_LOW>;
 		};
 
-		usb2 {
-			label = "usb2";
+		usb2-led {
+			ros-name = "usb2-led";
+			ros-trigger = "off";
 			gpios = <&en7581_pinctrl 34 GPIO_ACTIVE_LOW>;
 		};
 	};

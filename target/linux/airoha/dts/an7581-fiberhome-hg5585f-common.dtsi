@@ -40,10 +40,64 @@
 			linux,default-trigger = "pon1-online";
 		};
 
-		power {
-			label = "blue:power";
+		power-led {
+			ros-name = "power-led";
+			ros-trigger = "on";
 			gpios = <&en7581_pinctrl 13 GPIO_ACTIVE_LOW>;
 			default-state = "on";
+		};
+
+		wlan-led {
+			ros-name = "wlan-led";
+			ros-trigger = "off";
+			gpios = <&en7581_pinctrl 15 GPIO_ACTIVE_LOW>;
+		};
+
+		phone-led {
+			ros-name = "phone-led";
+			ros-trigger = "off";
+			gpios = <&en7581_pinctrl 0 GPIO_ACTIVE_LOW>;
+		};
+
+		/* The panel marks the high-speed port USB1 and SuperSpeed USB2. */
+		usb1-led {
+			ros-name = "usb1-led";
+			ros-trigger = "off";
+			gpios = <&en7581_pinctrl 6 GPIO_ACTIVE_LOW>;
+		};
+
+		usb2-led {
+			ros-name = "usb2-led";
+			ros-trigger = "off";
+			gpios = <&en7581_pinctrl 8 GPIO_ACTIVE_LOW>;
+		};
+
+		ether1-led {
+			ros-name = "ether1-led";
+			ros-trigger = "iface-act";
+			ros-iface = "ether1";
+			gpios = <&en7581_pinctrl 43 GPIO_ACTIVE_LOW>;
+		};
+
+		ether2-led {
+			ros-name = "ether2-led";
+			ros-trigger = "iface-act";
+			ros-iface = "ether2";
+			gpios = <&en7581_pinctrl 44 GPIO_ACTIVE_LOW>;
+		};
+
+		ether3-led {
+			ros-name = "ether3-led";
+			ros-trigger = "iface-act";
+			ros-iface = "ether3";
+			gpios = <&en7581_pinctrl 45 GPIO_ACTIVE_LOW>;
+		};
+
+		ether4-led {
+			ros-name = "ether4-led";
+			ros-trigger = "iface-act";
+			ros-iface = "ether4";
+			gpios = <&en7581_pinctrl 46 GPIO_ACTIVE_LOW>;
 		};
 	};
 

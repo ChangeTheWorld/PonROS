@@ -57,7 +57,7 @@ spi = phy == AIR
 zn = board == 'znxt,zn515xg-d'
 tree = subprocess.check_output(['dtc', '-q', '-I', 'dtb', '-O', 'dts', args.dtb], text=True)
 names = re.findall(r'^\s*ros-name\s*=\s*"([^"]+)";', tree, re.M)
-require(sorted(names) == ['ether1', 'ether2', 'ether3', 'ether4', 'pon1'], f'Invalid ports {names}')
+port_names = ['ether1', 'ether2', 'ether3', 'ether4', 'pon1']
 require(not any(has('/aliases', a) for a in ('ethernet0', 'ethernet1')), 'Ethernet aliases')
 require('fmcs' not in tree and 'fttr0' not in tree, 'Unexpected FTTR wiring')
 
@@ -95,6 +95,37 @@ eth = '/soc/ethernet@1fb50000'
 def handles_for(*nodes):
     return ' '.join(prop(node, 'phandle', 'x') for node in nodes)
 
+
+# RouterOS opens /sys/class/leds/<DT child name> and reads ros-* from that child.
+leds = {'power-led': 17 if spi else 13, 'wlan-led': 15, 'usb2-led': 34 if spi else 8}
+if zn:
+    leds.update({'usb1-led': 35, 'phone-led': 24})
+elif not spi:
+    leds.update({'usb1-led': 6, 'phone-led': 0})
+    leds.update({f'ether{i}-led': 42 + i for i in range(1, 5)})
+pon_leds = {'pon-registration': 18 if spi else 14, 'pon-los': 19 if spi else 16,
+            'pon-online': 20 if spi else 5}
+require(sorted(names) == sorted(port_names + list(leds)), f'Invalid ros-name set {names}')
+expect('/leds', 'compatible', 'gpio-leds')
+expect('/leds/power-led', 'default-state', 'on')
+pins = handles_for('/soc/system-controller@1fbf0200/pinctrl')
+for name, gpio in {**leds, **pon_leds}.items():
+    node = '/leds/' + name
+    active(node)
+    expect(node, 'gpios', f'{pins} {gpio:x} 1', 'x')
+    if has(node, 'label'):
+        expect(node, 'label', name)
+    if name in pon_leds:
+        expect(node, 'linux,default-trigger', name.replace('pon-', 'pon1-'))
+        require(not has(node, 'ros-trigger'), f'{node} conflicts with the PON trigger')
+        continue
+    expect(node, 'ros-name', name)
+    if name.startswith('ether'):
+        expect(node, 'ros-trigger', 'iface-act')
+        expect(node, 'ros-iface', name.split('-')[0])
+    else:
+        expect(node, 'ros-trigger', 'on' if name == 'power-led' else 'off')
+print(board, 'RouterOS LEDs OK:', ', '.join(sorted(leds)))
 
 # Controller 0 shares its SuperSpeed lane with the HM2004-DU FPGA.
 # Controller 1 is USB2-only on all supported boards.
@@ -173,7 +204,7 @@ for i, port in enumerate(ports, 1):
     expect(internal, 'reg', str(8+i), 'u')
     if enabled:
         expect(port, 'ros-name', f'ether{i}')
-print(board, 'ports OK:', ', '.join(sorted(names)))
+print(board, 'ports OK:', ', '.join(port_names))
 
 pnand = '/soc/nand-controller@1fa11000'
 snfi = '/soc/spi@1fa10000'
