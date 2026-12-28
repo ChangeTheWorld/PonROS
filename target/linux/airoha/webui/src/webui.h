@@ -51,4 +51,5 @@ void settings(FILE *);
 bool authorize(const char *);
 void router_info(FILE *, const char *);
 void refresh_clients(const char *);
+void bridge_endpoint(FILE *, const char *side, const char *mac);
 void client_info(FILE *, const char *, const char *, const char *);

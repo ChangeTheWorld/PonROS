@@ -169,8 +169,8 @@ void router_info(FILE *out, const char *auth) {
     pthread_mutex_unlock(&lock);
 }
 
-static struct record leases[128], stations[128], neighbors[256];
-static size_t nleases, nstations, nneighbors;
+static struct record leases[128], stations[128], neighbors[256], arp[256];
+static size_t nleases, nstations, nneighbors, narp;
 
 static size_t query(const char *path, const char *auth, struct record *rows, size_t limit) {
     static char buf[65536];
@@ -189,6 +189,7 @@ void refresh_clients(const char *auth) {
         return;
     nleases = query("ip/dhcp-server/lease", auth, leases, COUNT(leases));
     nstations = query("interface/wifi/registration-table", auth, stations, COUNT(stations));
+    narp = query("ip/arp", auth, arp, COUNT(arp));
     nneighbors = query("ipv6/neighbor", auth, neighbors, COUNT(neighbors));
 }
 
@@ -298,6 +299,34 @@ static bool lookup_client(const char *ep, const char *mac, const struct record *
     *out_lease = lease;
     *out_mac = resolved;
     return lease != NULL || *resolved != 0;
+}
+
+static const char *address_by_mac(const struct record *rows, size_t count, const char *mac) {
+    for (size_t i = 0; i < count; i++) {
+        const char *ip = rows[i].ip;
+        if (*ip && strcmp(ip, "0.0.0.0") && strcmp(ip, "::") && !strcasecmp(rows[i].mac, mac))
+            return ip;
+    }
+    return NULL;
+}
+
+void bridge_endpoint(FILE *out, const char *side, const char *mac) {
+    const char *ip = address_by_mac(arp, narp, mac);
+    if (!ip)
+        ip = address_by_mac(leases, nleases, mac);
+    if (!ip)
+        ip = address_by_mac(neighbors, nneighbors, mac);
+    fprintf(out, ",\"%s_mac\":", side);
+    quote(out, mac);
+    fprintf(out, ",\"%s\":", side);
+    quote(out, ip ? ip : mac);
+    for (size_t i = 0; i < nleases; i++) {
+        if (*leases[i].name && !strcasecmp(leases[i].mac, mac)) {
+            fprintf(out, ",\"%s_hostname\":", side);
+            quote(out, leases[i].name);
+            break;
+        }
+    }
 }
 
 void client_info(FILE *out, const char *ep1, const char *mac1, const char *ep2) {

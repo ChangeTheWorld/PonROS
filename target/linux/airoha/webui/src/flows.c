@@ -2,7 +2,9 @@
 
 struct flow {
     unsigned slot, ib1, ib2, etype;
-    bool wifi;
+    bool wifi, l2b;
+    unsigned vlan[2];
+    char src_mac[18], dst_mac[18];
     char orig[112], nat[112], eth[40];
     counter packets, bytes;
     double bps, pps;
@@ -16,11 +18,19 @@ static struct {
 static unsigned port(const struct flow *f) { return (f->ib2 >> 5) & 15; }
 static bool bound(const struct flow *f) { return ((f->ib1 >> 28) & 3) == 2; }
 
+static bool valid_mac(const char *mac) {
+    for (int i = 0; i < 17; i++)
+        if (i % 3 == 2 ? mac[i] != ':' : !isxdigit((unsigned char)mac[i]))
+            return false;
+    return true;
+}
+
 static bool parse_flow(char *line, struct flow *f, uint32_t ms) {
-    char state[8];
+    char state[8], type[8];
     char *orig = strstr(line, " orig="), *nat = strstr(line, " new="), *eth = strstr(line, " eth="),
          *info = strstr(line, " ib1=");
-    if (!eth || !info || sscanf(line, "%x %7s", &f->slot, state) != 2 || f->slot >= COUNT(history))
+    if (!eth || !info || sscanf(line, "%x %7s %7s", &f->slot, state, type) != 3 ||
+        f->slot >= COUNT(history))
         return false;
     if (sscanf(eth, " eth=%39s etype=%x", f->eth, &f->etype) != 2 ||
         sscanf(info, " ib1=%x ib2=%x packets=%llu bytes=%llu", &f->ib1, &f->ib2, &f->packets,
@@ -30,6 +40,19 @@ static bool parse_flow(char *line, struct flow *f, uint32_t ms) {
     if ((s != 1 && s != 2) || strcmp(state, s == 2 ? "BND" : "UNB"))
         return false;
     f->wifi = bound(f) && (strstr(info, " wifi=1") || port(f) == 7 || port(f) == 3);
+    f->l2b = !strcmp(type, "L2B");
+    if (f->l2b != (((f->ib1 >> 25) & 7) == 2))
+        return false;
+    if (f->l2b) {
+        // Native bridge entries carry only an Ethernet pair, without an IP tuple.
+        int end = 0;
+        if (orig || nat ||
+            sscanf(eth, " eth=%17[0-9a-fA-F:]->%17[0-9a-fA-F:] etype=%*4x data=%*8x vlan=%5u,%5u%n",
+                   f->src_mac, f->dst_mac, &f->vlan[0], &f->vlan[1], &end) != 4 ||
+            eth + end != info || f->vlan[0] > UINT16_MAX || f->vlan[1] > UINT16_MAX ||
+            !valid_mac(f->src_mac) || !valid_mac(f->dst_mac))
+            return false;
+    }
     if (orig)
         sscanf(orig, " orig=%111s", f->orig);
     if (nat)
@@ -37,6 +60,8 @@ static bool parse_flow(char *line, struct flow *f, uint32_t ms) {
     uint32_t key = 2166136261u ^ (f->ib1 >> 25);
     for (char *p = *f->orig ? f->orig : f->eth; *p; p++)
         key = (key ^ (unsigned char)*p) * 16777619u;
+    if (f->l2b)
+        key ^= (f->vlan[0] << 16) | f->vlan[1];
     typeof(*history) *old = &history[f->slot];
     uint32_t dt = ms - old->ms;
     if (old->tuple == key && dt && dt < 60000) {
@@ -259,11 +284,11 @@ static void emit(FILE *out, const struct flow *f) {
             "{\"slot\":%u,\"state\":\"%s\",\"proto\":\"%s\",\"family\":\"%s\",\"pse_port\":\"%s\","
             "\"nbq\":%u,\"egress\":",
             f->slot, bound(f) ? "BND" : "UNB",
-            type == 2               ? "L2"
+            f->l2b                  ? "L2B"
             : (f->ib1 & (1u << 30)) ? "UDP"
                                     : "TCP",
             type >= 4   ? "IPv6"
-            : type == 2 ? "Bridge"
+            : f->l2b    ? "L2B"
                         : "IPv4",
             ports[port(f)], f->ib2 & 31);
     if (f->wifi && (port(f) == 7 || port(f) == 3)) {
@@ -271,20 +296,30 @@ static void emit(FILE *out, const struct flow *f) {
         unsigned band = wed ? f->ib2 & 1 : (f->etype >> 11) & 1;
         unsigned wcid = wed ? (f->etype >> 6) & 255 : f->etype & 2047;
         fprintf(out, "\"Wi-Fi %s (WCID %u)\"", band ? "5G" : "2.4G", wcid);
+        fprintf(out, ",\"wcid\":%u", wcid);
     } else
         quote(out, egress(f));
     fprintf(out, ",\"wifi\":%s", f->wifi ? "true" : "false");
-    fputs(",\"src\":", out);
-    endpoint(out, src);
-    fputs(",\"dst\":", out);
-    endpoint(out, dst);
+    if (f->l2b) {
+        bridge_endpoint(out, "src", f->src_mac);
+        bridge_endpoint(out, "dst", f->dst_mac);
+        fprintf(out, ",\"vlan\":[%u,%u]", f->vlan[0], f->vlan[1]);
+    } else {
+        fputs(",\"src\":", out);
+        endpoint(out, src);
+        fputs(",\"dst\":", out);
+        endpoint(out, dst);
+    }
     fputs(",\"nat\":", out);
     quote(out, f->nat);
     fputs(",\"eth\":", out);
     quote(out, f->eth);
     fprintf(out, ",\"packets\":%llu,\"bytes\":%llu,\"rate_bps\":%.0f,\"pps\":%.2f,", f->packets,
             f->bytes, f->bps, f->pps);
-    if (snat)
+    if (f->l2b) {
+        fputs("\"client_mac\":", out);
+        quote(out, f->dst_mac);
+    } else if (snat)
         client_info(out, src, "", "");
     else if (dnat)
         client_info(out, ndst, dmac, "");
