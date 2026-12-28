@@ -137,17 +137,18 @@ From: Enceka <enceka@yeah.net>
  			continue;
 --- a/net/mac80211/ieee80211_i.h
 +++ b/net/mac80211/ieee80211_i.h
-@@ -1004,6 +1004,7 @@
+@@ -1004,6 +1004,8 @@
  };
  
  struct ieee80211_sub_if_data {
 +	struct c2_handle __rcu *c2_handle;
++	struct net_device __rcu *c2_dev;
  	struct list_head list;
  
  	struct wireless_dev wdev;
 --- a/net/mac80211/cfg.c
 +++ b/net/mac80211/cfg.c
-@@ -204,6 +204,84 @@
+@@ -204,6 +204,87 @@
  	return 0;
  }
  
@@ -208,6 +209,9 @@ From: Enceka <enceka@yeah.net>
 +	    !netif_running(dev) || !netif_device_present(dev))
 +		goto drop;
 +
++	if (c2_dev && rcu_access_pointer(sdata->c2_dev) != c2_dev)
++		rcu_assign_pointer(sdata->c2_dev, c2_dev);
++
 +	if (!skb_is_gso(skb)) {
 +		ieee80211_cap_xmit(dev, c2_dev, skb);
 +		return;
@@ -232,7 +236,7 @@ From: Enceka <enceka@yeah.net>
  static int ieee80211_change_iface(struct wiphy *wiphy,
  				  struct net_device *dev,
  				  enum nl80211_iftype type,
-@@ -217,6 +295,20 @@
+@@ -217,6 +298,20 @@
  	ret = ieee80211_if_change_type(sdata, type);
  	if (ret)
  		return ret;
@@ -255,7 +259,7 @@ From: Enceka <enceka@yeah.net>
  		RCU_INIT_POINTER(sdata->u.vlan.sta, NULL);
 --- a/net/mac80211/iface.c
 +++ b/net/mac80211/iface.c
-@@ -474,8 +474,16 @@
+@@ -474,8 +474,17 @@
  	bool cancel_scan;
  	struct cfg80211_nan_func *func;
  
@@ -265,6 +269,7 @@ From: Enceka <enceka@yeah.net>
 -	synchronize_rcu(); /* flush _ieee80211_wake_txqs() */
 +	handle = rtnl_dereference(sdata->c2_handle);
 +	RCU_INIT_POINTER(sdata->c2_handle, NULL);
++	RCU_INIT_POINTER(sdata->c2_dev, NULL);
 +	synchronize_rcu(); /* flush RX and _ieee80211_wake_txqs() */
 +	if (handle) {
 +		sdata->wdev.cm_bound = false;
@@ -311,21 +316,38 @@ From: Enceka <enceka@yeah.net>
 +			struct ieee80211_sta *sta, struct sk_buff *skb);
 --- a/net/mac80211/tx.c
 +++ b/net/mac80211/tx.c
-@@ -4177,0 +4178,12 @@
+@@ -15,0 +16,1 @@
++#include <linux/soc/airoha/airoha_offload.h>
+@@ -4177,0 +4179,27 @@
 +static void ieee80211_c2_xmit(struct ieee80211_sub_if_data *sdata,
 +			      struct sta_info *sta, struct sk_buff *skb)
 +{
-+	if (rcu_access_pointer(sdata->c2_handle))
++	struct net_device *dev = skb->dev;
++
++	if (!sdata->local->ops->c2_xmit || !skb_ext_exist(skb, SKB_EXT_AIROHA) ||
++	    !sta || !test_sta_flag(sta, WLAN_STA_AUTHORIZED))
 +		return;
 +
-+	if (sdata->local->ops->c2_xmit && skb_ext_exist(skb, SKB_EXT_AIROHA) &&
-+	    sta && test_sta_flag(sta, WLAN_STA_AUTHORIZED))
-+		sdata->local->ops->c2_xmit(&sdata->local->hw, &sdata->vif,
-+					   &sta->sta, skb);
++	if (rcu_access_pointer(sdata->c2_handle)) {
++		struct net_device *c2_dev = rcu_dereference(sdata->c2_dev) ?: sdata->dev;
++
++		/* Only intra-BSS forwarding bypasses ieee80211_cap_xmit(). */
++		if (!c2_dev || !airoha_ppe_rx_wlan_dev(skb, c2_dev))
++			return;
++		skb->dev = c2_dev;
++	} else {
++		/* Intra-BSS hairpin bypasses netif_receive_skb(); resolve
++		 * pending WLAN_RX metadata before PPE offload learning.
++		 */
++		airoha_ppe_rx_wlan_dev(skb, dev ?: sdata->dev);
++	}
++	sdata->local->ops->c2_xmit(&sdata->local->hw, &sdata->vif,
++				   &sta->sta, skb);
++	skb->dev = dev;
 +}
 +
-@@ -4202,0 +4215,2 @@
+@@ -4202,0 +4231,2 @@
 +	ieee80211_c2_xmit(sdata, sta, skb);
 +
-@@ -4616,0 +4631,1 @@
+@@ -4616,0 +4647,1 @@
 +	ieee80211_c2_xmit(sdata, sta, skb);
