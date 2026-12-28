@@ -21,7 +21,7 @@ Ubuntu 24.04 的 x86_64 和 arm64 主机。两种主机均生成 arm64 镜像。
 ```sh
 sudo apt-get update
 sudo apt-get install -y build-essential git patch util-linux coreutils bc bison flex libssl-dev libelf-dev \
-  rsync curl xz-utils python3 python3-pyelftools squashfs-tools gdisk e2fsprogs \
+  rsync curl unzip xz-utils python3 python3-pyelftools squashfs-tools gdisk e2fsprogs \
   dosfstools device-tree-compiler u-boot-tools qemu-system-arm
 ```
 
@@ -66,7 +66,8 @@ make BUILD_ROOT=/tmp/ponros-build PROFILE=fiberhome_hg5585f-ct
 获取锁定提交。两个变量均可在 make 命令行覆盖。
 
 包查找顺序为 `dl/`、`ROS_NPK_DIR`（例如 `make ROS_NPK_DIR=/path/to/ros7-pkgs`）、elseif/MikroTikPatch 对应版本的 GitHub Release。
-每个包均须匹配 `ros/sha256sums/<版本>-<架构>.sha256`。添加扩展包时先登记哈希，
+主包直接下载，扩展包从对应的 `all_packages-<架构>-<版本>.zip` 中提取。
+压缩包及各 NPK 均须匹配 `ros/sha256sums/<版本>-<架构>.sha256`。添加扩展包时先登记哈希，
 再传入例如 `ROS_EXTRA_PACKAGES="option zerotier"`。QEMU 诊断使用 option 包。
 镜像内的 NPK 按原始字节复制。Stage-1 把稀疏 GPT 磁盘写入 ram0、扫描分区、
 按需挂载 UBI 持久化配置、设置独立固件搜索路径 `/flash/ponros/wifi/firmware`、
