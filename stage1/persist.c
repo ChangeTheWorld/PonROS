@@ -4,10 +4,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/openat2.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include "persist.h"
 
@@ -160,11 +162,19 @@ static bool same_time(struct timespec a, struct timespec b)
 	return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
 }
 
+/* RouterOS mounts removable media below /flash/rw/disk. Resolve each
+ * source entry on its parent's mount, even if a disk arrives mid-scan. */
+static int open_local(int parent, const char *name, int flags)
+{
+	struct open_how how = { .flags = flags, .resolve = RESOLVE_NO_XDEV };
+	return syscall(SYS_openat2, parent, name, &how, sizeof(how));
+}
+
 static int copy_regular(int src, int dst, const char *name, const char *tmp,
 			const struct stat *st, const struct stat *old)
 {
 	char buf[16384], other[sizeof(buf)];
-	int in = openat(src, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	int in = open_local(src, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
 	int out = -1, result = -1;
 	struct stat after;
 	if (in < 0)
@@ -249,7 +259,14 @@ static int walk(int src, int dst, watch_fn watch, bool root, bool disk)
 		struct stat st, old;
 		if (dots(name) || excluded(name, disk))
 			continue;
-		if (fstatat(src, name, &st, AT_SYMLINK_NOFOLLOW))
+		int entry_fd = open_local(src, name, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+		if (entry_fd < 0 && errno == EXDEV)
+			continue;
+		if (entry_fd < 0)
+			goto out;
+		int err = fstat(entry_fd, &st);
+		close(entry_fd);
+		if (err)
 			goto out;
 		bool directory = S_ISDIR(st.st_mode);
 		if ((directory && root && watch && !watched_dir(name)) ||
@@ -276,7 +293,7 @@ static int walk(int src, int dst, watch_fn watch, bool root, bool disk)
 		if (directory) {
 			if (!exists && mkdirat(dst, name, 0700))
 				goto out;
-			int from = openat(src, name, DIR_FLAGS);
+			int from = open_local(src, name, DIR_FLAGS);
 			int to = openat(dst, name, DIR_FLAGS);
 			if (from < 0 || to < 0) {
 				if (from >= 0) close(from);
