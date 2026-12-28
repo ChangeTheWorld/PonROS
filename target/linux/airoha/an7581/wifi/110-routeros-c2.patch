@@ -147,7 +147,7 @@ From: Enceka <enceka@yeah.net>
  	struct wireless_dev wdev;
 --- a/net/mac80211/cfg.c
 +++ b/net/mac80211/cfg.c
-@@ -204,6 +204,81 @@
+@@ -204,6 +204,84 @@
  	return 0;
  }
  
@@ -160,12 +160,13 @@ From: Enceka <enceka@yeah.net>
 +	dev_kfree_skb_any(skb);
 +}
 +
-+static void ieee80211_cap_xmit(struct net_device *dev, struct sk_buff *skb)
++static void ieee80211_cap_xmit(struct net_device *dev, struct net_device *c2_dev,
++			       struct sk_buff *skb)
 +{
 +	struct ieee80211_sub_if_data *sdata = IEEE80211_DEV_TO_SUB_IF(dev);
 +	struct netdev_queue *txq;
 +
-+	skb->dev = dev;
++	skb->dev = c2_dev ? c2_dev : dev;
 +	if (skb->ip_summed == CHECKSUM_PARTIAL && skb_checksum_help(skb)) {
 +		ieee80211_cap_drop(dev, skb);
 +		return;
@@ -183,6 +184,7 @@ From: Enceka <enceka@yeah.net>
 +		rcu_read_unlock();
 +	}
 +
++	skb->dev = dev;
 +	local_bh_disable();
 +	txq = netdev_core_pick_tx(dev, skb, NULL);
 +	HARD_TX_LOCK(dev, txq, smp_processor_id());
@@ -198,7 +200,8 @@ From: Enceka <enceka@yeah.net>
 +static void ieee80211_cap_recv_8023(struct c2_handle *handle, struct sk_buff *skb)
 +{
 +	struct ieee80211_sub_if_data *sdata = READ_ONCE(handle->priv);
-+	struct net_device *dev = sdata ? sdata->dev : skb->dev;
++	struct net_device *c2_dev = skb->dev;
++	struct net_device *dev = sdata ? sdata->dev : c2_dev;
 +	struct sk_buff *segs, *seg, *next;
 +
 +	if (!sdata || !ieee80211_sdata_running(sdata) ||
@@ -206,7 +209,7 @@ From: Enceka <enceka@yeah.net>
 +		goto drop;
 +
 +	if (!skb_is_gso(skb)) {
-+		ieee80211_cap_xmit(dev, skb);
++		ieee80211_cap_xmit(dev, c2_dev, skb);
 +		return;
 +	}
 +
@@ -218,7 +221,7 @@ From: Enceka <enceka@yeah.net>
 +	consume_skb(skb);
 +	skb_list_walk_safe(segs, seg, next) {
 +		skb_mark_not_on_list(seg);
-+		ieee80211_cap_xmit(dev, seg);
++		ieee80211_cap_xmit(dev, c2_dev, seg);
 +	}
 +	return;
 +
@@ -229,7 +232,7 @@ From: Enceka <enceka@yeah.net>
  static int ieee80211_change_iface(struct wiphy *wiphy,
  				  struct net_device *dev,
  				  enum nl80211_iftype type,
-@@ -217,6 +292,20 @@
+@@ -217,6 +295,20 @@
  	ret = ieee80211_if_change_type(sdata, type);
  	if (ret)
  		return ret;
@@ -308,18 +311,21 @@ From: Enceka <enceka@yeah.net>
 +			struct ieee80211_sta *sta, struct sk_buff *skb);
 --- a/net/mac80211/tx.c
 +++ b/net/mac80211/tx.c
-@@ -4177,0 +4178,9 @@
+@@ -4177,0 +4178,12 @@
 +static void ieee80211_c2_xmit(struct ieee80211_sub_if_data *sdata,
 +			      struct sta_info *sta, struct sk_buff *skb)
 +{
++	if (rcu_access_pointer(sdata->c2_handle))
++		return;
++
 +	if (sdata->local->ops->c2_xmit && skb_ext_exist(skb, SKB_EXT_AIROHA) &&
 +	    sta && test_sta_flag(sta, WLAN_STA_AUTHORIZED))
 +		sdata->local->ops->c2_xmit(&sdata->local->hw, &sdata->vif,
 +					   &sta->sta, skb);
 +}
 +
-@@ -4202,0 +4212,2 @@
+@@ -4202,0 +4215,2 @@
 +	ieee80211_c2_xmit(sdata, sta, skb);
 +
-@@ -4616,0 +4628,1 @@
+@@ -4616,0 +4631,1 @@
 +	ieee80211_c2_xmit(sdata, sta, skb);
