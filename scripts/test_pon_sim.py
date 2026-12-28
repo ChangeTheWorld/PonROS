@@ -61,8 +61,10 @@ def check_agent(protocol):
             for cmd in ["status", "datapath", "events"]:
                 with subprocess.Popen([agent, cmd, *args], stdout=subprocess.PIPE) as proc:
                     client, _ = server.accept()
-                    with client:
-                        assert client.recv(64).decode().strip() == cmd.upper() + (" 1 0" if cmd == "events" else " 1")
+                    with client, client.makefile("rb") as requests:
+                        client.settimeout(3)
+                        expected = cmd.upper() + (" 1 0" if cmd == "events" else " 1")
+                        assert requests.readline(64).decode() == expected + "\n"
                         client.sendall(b'{"test":true}\n')
                     assert json.loads(proc.communicate(timeout=3)[0]) == {"test": True}
         finally:
