@@ -189,10 +189,10 @@ static const char *upload(int fd, const char *body, size_t have, size_t len) {
         unlink(tmp);
     return error;
 }
-// A body can still be in flight when authentication or the upgrade lock
+// A body can still be in flight when origin validation, auth or the upgrade lock
 // rejects a request. Send FIN before closing, then drain for a bounded time
 // so unread data cannot turn the HTTP error into a TCP reset.
-static void firmware_reject(FILE *io, int code, const char *origin) {
+static void reject_request(FILE *io, int code, const char *origin) {
     headers(io, code, origin);
     fflush(io);
     int fd = fileno(io);
@@ -216,22 +216,22 @@ static void firmware_post(FILE *io, const char *route, const char *origin, const
     bool reset = !strcmp(route, "factory-reset");
     bool syncing = !strcmp(route, "sync");
     if (!stage && !upgrade && !flash && !reset && !syncing && !clear) {
-        firmware_reject(io, 404, origin);
+        reject_request(io, 404, origin);
         return;
     }
     if (have > len || ((stage || upgrade) ? (!len || len > 64 * 1024 * 1024)
                        : flash || clear   ? (!len || len > 512)
                                           : len != 0)) {
-        firmware_reject(io, 400, origin);
+        reject_request(io, 400, origin);
         return;
     }
     if (pthread_mutex_trylock(&firmware_mutex)) {
-        firmware_reject(io, 409, origin);
+        reject_request(io, 409, origin);
         return;
     }
     int lock = fw_lock();
     if (lock < 0) {
-        firmware_reject(io, errno == EAGAIN ? 409 : 503, origin);
+        reject_request(io, errno == EAGAIN ? 409 : 503, origin);
         pthread_mutex_unlock(&firmware_mutex);
         return;
     }
@@ -388,7 +388,7 @@ static void request(FILE *io) {
         }
     }
     if (!host || !same_host(host, origin)) {
-        headers(io, 403, NULL);
+        reject_request(io, 403, NULL);
         return;
     }
     if (!strncmp(route, "OPTIONS ", 8)) {
@@ -431,7 +431,7 @@ static void request(FILE *io) {
         fw_status(io);
     } else if (!strncmp(route, prefix, sizeof(prefix) - 1)) {
         if (!authorize(auth)) {
-            firmware_reject(io, 401, origin);
+            reject_request(io, 401, origin);
             return;
         }
         if (length && (!*length || length[strspn(length, "0123456789")]))
