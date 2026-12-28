@@ -1,6 +1,6 @@
-# Default configuration for FiberHome HG5585F-CT
+# Default configuration for four-port AN7581 boards
 # ether2-ether4 are bridged on 192.168.9.0/24 with DHCP server.
-# ether1 (2.5G) is intentionally left outside the bridge for user configuration.
+# ether1 is intentionally left outside the bridge for user configuration.
 
 /ip settings set allow-fast-path=no
 
