@@ -50,6 +50,15 @@ initramfs.cpio.xz: webui
 initramfs.cpio.xz: export WEBUI_PAYLOAD := $(BUILD_DIR)/webui
 endif
 
+ifneq ($(filter %/config-spinand-en8811h,$(DEVICE_CONFIG)),)
+.PHONY: en8811h-firmware
+en8811h-firmware:
+	bash "$(BOARD_DIR)/an7581/en8811h.sh" "$(DL_DIR)" "$(BUILD_DIR)"
+
+initramfs.cpio.xz: en8811h-firmware
+initramfs.cpio.xz: export EN8811H_FIRMWARE_PAYLOAD := $(BUILD_DIR)/en8811h
+endif
+
 PONROS_BUILD_TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 ROS_WIFI_DEFCONF ?= $(if $(WIFI_DIR),ros/files/defconf-wifi.rsc)
 export PONROS_BUILD_TAG PROFILE TARGET ROS_VERSION

@@ -281,8 +281,16 @@ int main(int argc, char **argv, char **envp)
 	close(img_fd);
 	if (active)
 		restore_state();
-	if (sys)
+	if (sys) {
+		int fw = open("/sys/module/firmware_class/parameters/path", O_WRONLY);
+		if (fw >= 0) {
+			static const char fw_path[] = "/flash/ponros/wifi/firmware";
+			ssize_t unused = write(fw, fw_path, sizeof(fw_path) - 1);
+			(void)unused;
+			close(fw);
+		}
 		umount("/sys");
+	}
 	if (proc)
 		umount("/proc");
 	/* The RouterOS disk scanner appends the partition number directly. */

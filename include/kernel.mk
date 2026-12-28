@@ -4,14 +4,6 @@ DTS_DIR := $(LINUX)/arch/arm64/boot/dts/$(BOARD)
 DTB := $(OBJ)/arch/arm64/boot/dts/$(BOARD)/$(DEVICE_DTS).dtb
 KERNEL := $(OBJ)/arch/arm64/boot/Image
 
-ifneq ($(filter %/config-spinand-en8811h,$(DEVICE_CONFIG)),)
-FRAGMENTS += $(BUILD_DIR)/firmware.config
-prepare: en8811h-firmware
-.PHONY: en8811h-firmware
-en8811h-firmware:
-	bash $(BOARD_DIR)/an7581/en8811h.sh "$(DL_DIR)" "$(BUILD_DIR)"
-endif
-
 .PHONY: prepare kernel
 prepare: prereq
 	mkdir -p "$(LINUX)" "$(OBJ)" "$(OUT)"
