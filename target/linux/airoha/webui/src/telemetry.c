@@ -35,7 +35,47 @@ static void number(FILE *out, const char *path) {
         fprintf(out, "%ld", value);
 }
 
+static void bridge_settings(FILE *out) {
+    fputs("\"l2_offload_enable\":", out);
+    number(out, PPE "l2_offload_enable");
+    fputs(",\"wifi_peer_enable\":", out);
+    number(out, PPE "wifi_peer_enable");
+}
+
+// Status needs only bridge counts. Telemetry also consumes the full PPE sample.
+static bool ppe_stats(FILE *out, counter *bytes, counter *packets) {
+    FILE *stats = fopen(PPE "stats", "r");
+    char key[64];
+    counter value;
+    bool l2 = false, peer = false;
+    while (stats && fscanf(stats, "%63s %llu", key, &value) == 2) {
+        if (!strcmp(key, "l2_flows"))
+            l2 = true;
+        else if (!strcmp(key, "wifi_peer_flows"))
+            peer = true;
+        else if (!bytes)
+            continue;
+        if (!strcmp(key, "hw_bytes"))
+            *bytes = value;
+        if (!strcmp(key, "hw_packets"))
+            *packets = value;
+        fputc(',', out);
+        quote(out, key);
+        fprintf(out, ":%llu", value);
+    }
+    bool have_stats = stats != NULL;
+    if (stats)
+        fclose(stats);
+    if (!l2)
+        fputs(",\"l2_flows\":null", out);
+    if (!peer)
+        fputs(",\"wifi_peer_flows\":null", out);
+    return have_stats;
+}
+
 static void ppe(FILE *out) {
+    bridge_settings(out);
+    fputc(',', out);
     fputs("\"offload_enable\":", out);
     number(out, PPE "offload_enable");
     fputs(",\"wifi_offload_enable\":", out);
@@ -260,6 +300,7 @@ void status(FILE *out, const char *auth) {
     radios(out, false);
     fputc(',', out);
     ppe(out);
+    ppe_stats(out, NULL, NULL);
     config(out);
     router_info(out, auth);
     fputc('}', out);
@@ -378,24 +419,9 @@ static void sample(FILE *out) {
     double mbps = dt ? 0.008 / dt : 0, kpps = dt ? 1 / dt : 0;
     last_ms = ms;
     fprintf(out, "{\"timestamp_ms\":%llu,\"mmio\":%s,\"ppe\":{", ms, fe ? "true" : "false");
-    FILE *stats = fopen(PPE "stats", "r");
-    char key[64];
-    counter value, bytes = 0, packets = 0;
-    bool comma = false;
-    while (stats && fscanf(stats, "%63s %llu", key, &value) == 2) {
-        if (!strcmp(key, "hw_bytes"))
-            bytes = value;
-        if (!strcmp(key, "hw_packets"))
-            packets = value;
-        if (comma)
-            fputc(',', out);
-        quote(out, key);
-        fprintf(out, ":%llu", value);
-        comma = true;
-    }
-    bool have_stats = stats != NULL;
-    if (stats)
-        fclose(stats);
+    counter bytes = 0, packets = 0;
+    bridge_settings(out);
+    bool have_stats = ppe_stats(out, &bytes, &packets);
     fputs("},\"gdm\":[", out);
     struct traffic sum = {0};
     const unsigned bases[] = {0x500, 0x1500, 0x1100, 0x2500};

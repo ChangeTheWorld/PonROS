@@ -55,7 +55,7 @@ static bool consume(const char **p, const char *token) {
 
 // Only accept one action and its exact typed argument, in either key order.
 static int control(const char *p) {
-    enum { ENABLE = 1, MINIMUM = 2, FLUSH = 3, WIFI = 4 };
+    enum { ENABLE = 1, MINIMUM = 2, FLUSH = 3, WIFI, L2, WIFI_PEER };
     int action = 0, arg = 0;
     long value = 1;
     if (!consume(&p, "{"))
@@ -66,6 +66,10 @@ static int control(const char *p) {
                 action = ENABLE;
             else if (consume(&p, "\"set_wifi_offload\""))
                 action = WIFI;
+            else if (consume(&p, "\"set_l2_offload\""))
+                action = L2;
+            else if (consume(&p, "\"set_wifi_peer_offload\""))
+                action = WIFI_PEER;
             else if (consume(&p, "\"set_min_pkts\""))
                 action = MINIMUM;
             else if (consume(&p, "\"flush\""))
@@ -74,9 +78,9 @@ static int control(const char *p) {
                 return 400;
         } else if (!arg && consume(&p, "\"enabled\"") && consume(&p, ":")) {
             arg = ENABLE;
-            if (consume(&p, "false"))
+            if (consume(&p, "false") || consume(&p, "0"))
                 value = 0;
-            else if (!consume(&p, "true"))
+            else if (!consume(&p, "true") && !consume(&p, "1"))
                 return 400;
         } else if (!arg && consume(&p, "\"value\"") && consume(&p, ":")) {
             arg = MINIMUM;
@@ -92,12 +96,10 @@ static int control(const char *p) {
             return 400;
     } while (consume(&p, ","));
     if (!consume(&p, "}") || p[strspn(p, " \r\n\t")] || !action ||
-        arg != (action == FLUSH  ? 0
-                : action == WIFI ? ENABLE
-                                 : action))
+        arg != (action == FLUSH ? 0 : action == MINIMUM ? MINIMUM : ENABLE))
         return 400;
     const char *paths[] = {NULL, PPE "offload_enable", PPE "offload_min_pkts", PPE "flush",
-                           PPE "wifi_offload_enable"};
+                           PPE "wifi_offload_enable", PPE "l2_offload_enable", PPE "wifi_peer_enable"};
     int fd = open(paths[action], O_WRONLY);
     if (fd < 0)
         return 503;
