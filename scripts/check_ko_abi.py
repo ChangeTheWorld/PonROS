@@ -16,6 +16,11 @@ import tempfile
 from elftools.elf.elffile import ELFFile
 
 EXPECTED_VERMAGIC = "5.6.3 SMP mod_unload aarch64"
+# Match license_is_gpl_compatible() in Linux 5.6.
+GPL_COMPATIBLE = {
+    "GPL", "GPL v2", "GPL and additional rights",
+    "Dual BSD/GPL", "Dual MIT/GPL", "Dual MPL/GPL",
+}
 REQUIRED_BUILTINS = {
     "xfrm6_tunnel_register",
     "xfrm6_tunnel_deregister",
@@ -46,15 +51,15 @@ def extract_squashfs_from_npk(npk_path: str, out_sfs: str) -> None:
 
 
 def load_symvers(symvers_path: str):
-    vmlinux_syms = set()
+    vmlinux_syms = {}
     mod_syms = {}
     with open(symvers_path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
             parts = line.split()
-            if len(parts) >= 3:
+            if len(parts) >= 4:
                 sym, mod = parts[1], parts[2]
                 if mod == "vmlinux":
-                    vmlinux_syms.add(sym)
+                    vmlinux_syms[sym] = parts[3]
                 else:
                     mod_syms[sym] = mod
     return vmlinux_syms, mod_syms
@@ -69,7 +74,7 @@ def parse_modinfo(data: bytes) -> dict:
     return info
 
 
-def audit_squashfs(sq_dir: str, vmlinux_syms: set, mod_syms: dict, check_all: bool,
+def audit_squashfs(sq_dir: str, vmlinux_syms: dict, mod_syms: dict, check_all: bool,
                    required=CORE_MODULES) -> int:
     defined_by_ros_ko = set()
     undef_by_ros_ko = {}
@@ -86,7 +91,8 @@ def audit_squashfs(sq_dir: str, vmlinux_syms: set, mod_syms: dict, check_all: bo
                 mi = elf.get_section_by_name(".modinfo")
                 if not mi:
                     raise ValueError(f"{rel}: missing .modinfo")
-                vm = parse_modinfo(mi.data()).get("vermagic", "").strip()
+                info = parse_modinfo(mi.data())
+                vm = info.get("vermagic", "").strip()
                 if vm != EXPECTED_VERMAGIC:
                     bad_vermagic.append((rel, vm))
                 st = elf.get_section_by_name(".symtab")
@@ -103,7 +109,7 @@ def audit_squashfs(sq_dir: str, vmlinux_syms: set, mod_syms: dict, check_all: bo
                         continue
                     if sym["st_shndx"] == "SHN_UNDEF" and sym["st_info"]["bind"] != "STB_WEAK":
                         undefs.add(sym.name)
-                undef_by_ros_ko[rel] = undefs
+                undef_by_ros_ko[rel] = undefs, info.get("license")
 
     if bad_vermagic:
         print("ERROR: Modules with mismatched vermagic:")
@@ -118,13 +124,20 @@ def audit_squashfs(sq_dir: str, vmlinux_syms: set, mod_syms: dict, check_all: bo
 
     failures = 0
     checked = 0
-    for rel, undefs in sorted(undef_by_ros_ko.items()):
+    for rel, (undefs, license_name) in sorted(undef_by_ros_ko.items()):
         checked += 1
-        missing = sorted(undefs - vmlinux_syms - defined_by_ros_ko)
-        if not missing and not check_all:
+        missing = sorted(undefs - vmlinux_syms.keys() - defined_by_ros_ko)
+        restricted = []
+        if license_name not in GPL_COMPATIBLE:
+            restricted = sorted(sym for sym in undefs
+                                if vmlinux_syms.get(sym) == "EXPORT_SYMBOL_GPL")
+        if not missing and not restricted and not check_all:
             print(f"OK [{rel}]")
-        if missing:
+        if missing or restricted:
             failures += 1
+        if restricted:
+            print(f"GPL-only [{rel}]: {', '.join(restricted)}")
+        if missing:
             annotated = [
                 f"{m} (in module {mod_syms[m]})" if m in mod_syms else m
                 for m in missing
@@ -149,7 +162,7 @@ def main() -> int:
     args = ap.parse_args()
 
     vmlinux_syms, mod_syms = load_symvers(args.symvers)
-    missing = REQUIRED_BUILTINS - vmlinux_syms
+    missing = REQUIRED_BUILTINS - vmlinux_syms.keys()
     if missing:
         print("ERROR: Required vmlinux exports absent:", ", ".join(sorted(missing)))
         return 1

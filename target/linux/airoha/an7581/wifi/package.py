@@ -47,13 +47,6 @@ with tempfile.TemporaryDirectory(dir=build) as tmp:
     builtins, modular = load_symvers(symvers)
     if audit_squashfs(base, builtins, modular, True, required):
         sys.exit(1)
-    # c2 imports must also be visible to a module without MODULE_LICENSE.
-    restricted = {line.split()[1] for line in symvers.read_text().splitlines()
-                  if line.split()[3] == "EXPORT_SYMBOL_GPL"}
-    imports = subprocess.check_output(["nm", "-u", next(base.rglob("c2.ko"))], text=True)
-    unavailable = restricted.intersection(imports.split())
-    if unavailable:
-        sys.exit(f"Unavailable c2 imports: {sorted(unavailable)}")
 
     helper = "nova/bin/localphy-qcom-be"
     qcom = work / "qcom"
