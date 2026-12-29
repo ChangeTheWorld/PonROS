@@ -1,4 +1,5 @@
 #include "webui.h"
+#include "firmware.h"
 #include <glob.h>
 #include <sys/mman.h>
 #include <sys/utsname.h>
@@ -390,7 +391,8 @@ void status(FILE *out, const char *auth) {
                 irqs[cores++] = strtoul(line, NULL, 10);
         fclose(irq);
     }
-    fprintf(out, "{\"soc\":\"%s\",\"model\":", soc);
+    fprintf(out, "{\"soc\":\"%s\",\"read_only\":%s,\"model\":", soc,
+            fw_read_only() ? "true" : "false");
     string_file(out, DT "model");
     ethernet_ports(out);
     fputs(",\"hostname\":", out);
