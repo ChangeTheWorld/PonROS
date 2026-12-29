@@ -140,8 +140,9 @@ mke2fs -q -t ext4 -F -m 0 -L "RouterOS" -d "$ROS_ROOT" "$P2_IMG"
 dd if="$P2_IMG" of="$DISK_IMG" bs=512 seek=${P2_START} conv=notrunc,sparse status=none
 
 echo "[3/3] Packing composite initramfs.cpio.xz..."
-python3 - "$WORK/stage2.cpio" "$PREINIT" "$DISK_IMG" "$FLASH_MODULE" <<'PY' | xz -C crc32 -1 -T0 > "$WORK/initramfs.cpio.xz"
+python3 - "$WORK/stage2.cpio" "$PREINIT" "$DISK_IMG" "$FLASH_MODULE" "$ROS_ROOT/ponros/wifi/firmware" <<'PY' | xz -C crc32 -1 -T0 > "$WORK/initramfs.cpio.xz"
 import sys
+from pathlib import Path
 
 orig_cpio = open(sys.argv[1], "rb").read()
 preinit_data = open(sys.argv[2], "rb").read()
@@ -208,6 +209,24 @@ write_newc_entry(b"ros_disk.img", 0o100644, disk_data, max_ino + 2)
 if sys.argv[4]:
     with open(sys.argv[4], "rb") as module:
         write_newc_entry(b"flash-uefi.ko", 0o100600, module.read(), max_ino + 3)
+# Built-in drivers probe before preinit can mount the RouterOS disk.
+firmware = Path(sys.argv[5])
+if firmware.is_dir():
+    ino = max_ino + 4
+    for directory in ("lib", "lib/firmware"):
+        write_newc_entry(directory.encode(), 0o040755, b"", ino, nlink=2)
+        ino += 1
+    sources = list(firmware.rglob("*"))
+    # The runtime tree links this directory into the PON payload.
+    if (firmware / "airoha/en7572").is_symlink():
+        sources.extend(firmware / f"airoha/en7572/A60993.elf.{ext}" for ext in ("dm", "pm"))
+    for source in sorted(sources):
+        name = ("lib/firmware/" + str(source.relative_to(firmware))).encode()
+        if source.is_dir():
+            write_newc_entry(name, 0o040755, b"", ino, nlink=2)
+        else:
+            write_newc_entry(name, 0o100644, source.read_bytes(), ino)
+        ino += 1
 write_newc_entry(b"TRAILER!!!", 0, b"", 0)
 PY
 mv "$WORK/initramfs.cpio.xz" "$INITRAMFS_OUT"

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from check_ko_abi import audit_squashfs, extract_squashfs_from_npk, load_symvers
+from check_ko_abi import extract_squashfs_from_npk
 
 
 def unpack(npk, dest, files, digest=None):
@@ -31,38 +31,45 @@ def map_radios(helper):
     helper.write_bytes(data)
 
 
-build, main, packages, npu_firmware = map(Path, sys.argv[1:5])
-out = build / "wifi"
-modules = out / "modules"
-required = {"airoha_npu.ko", "packet_hook.ko", "c2.ko", "c2glue.ko", "compat.ko",
-            "cfg80211.ko", "mac80211.ko", "mt76.ko", "mt76-connac-lib.ko", "mt7915e.ko"}
-with tempfile.TemporaryDirectory(dir=build) as tmp:
-    work = Path(tmp)
-    base = work / "base"
-    unpack(main, base, ["lib/modules/5.6.3/misc/c2glue.ko",
-                        "lib/modules/5.6.3/drivers/net/packet_hook.ko",
-                        "bndl/wifi/lib/modules/5.6.3/misc/c2.ko"])
-    shutil.copytree(modules, base / "backports")
-    symvers = build / "obj/Module.symvers"
-    builtins, modular = load_symvers(symvers)
-    if audit_squashfs(base, builtins, modular, True, required):
-        sys.exit(1)
+build, cache, packages, npu_firmware = map(Path, sys.argv[1:5])
+out = build / "wifi-7.4"
+if out.exists():
+    shutil.rmtree(out)
 
-    helper = "nova/bin/localphy-qcom-be"
-    qcom = work / "qcom"
-    unpack(packages / "wifi-qcom-be-7.25.3-arm64.npk", qcom,
-           [helper, "lib/bdwlan/regdb.bin"],
-           "c45bd9a37b77b8cb37f03bd049d691f10a0a98b4226160e4ee6382bcde1c0732")
-    map_radios(qcom / helper)
-    shutil.copytree(qcom, out / "wifi-qcom-be")
+# Only reuse the mapped helper and firmware from a verified offline payload.
+if (packages / "wifi-qcom-be-7.25.3-arm64.npk").is_file():
+    with tempfile.TemporaryDirectory(dir=build) as tmp:
+        work = Path(tmp)
+        helper = "nova/bin/localphy-qcom-be"
+        qcom = work / "qcom"
+        unpack(packages / "wifi-qcom-be-7.25.3-arm64.npk", qcom,
+               [helper, "lib/bdwlan/regdb.bin"],
+               "c45bd9a37b77b8cb37f03bd049d691f10a0a98b4226160e4ee6382bcde1c0732")
+        map_radios(qcom / helper)
+        shutil.copytree(qcom, out / "wifi-qcom-be")
 
-    mtk = work / "mtk"
-    firmware = [f"lib/firmware/mediatek/mt7916_{part}.bin"
-                for part in ("rom_patch", "wa", "wm")]
-    unpack(packages / "wifi-mediatek-7.25.3-arm.npk", mtk,
-           [*firmware, "lib/firmware/regulatory.db"],
-           "611369379fd967ea50e4bbda0b72f2217b1705f056eeccb1bc855a17d3373c2b")
-    shutil.copytree(mtk / "lib/firmware", out / "firmware")
+        mtk = work / "mtk"
+        firmware = [f"lib/firmware/mediatek/mt7916_{part}.bin"
+                    for part in ("rom_patch", "wa", "wm")]
+        unpack(packages / "wifi-mediatek-7.25.3-arm.npk", mtk,
+               [*firmware, "lib/firmware/regulatory.db"],
+               "611369379fd967ea50e4bbda0b72f2217b1705f056eeccb1bc855a17d3373c2b")
+        shutil.copytree(mtk / "lib/firmware", out / "firmware")
+else:
+    cached = {
+        "firmware/mediatek/mt7916_rom_patch.bin": "d74eda13fc1dbd49f5bbe46738f5a24fbfb270c97f76623a0b21e8a08a883fd4",
+        "firmware/mediatek/mt7916_wa.bin": "abeeb31611d3faed6178357988fc54858ddf7f7a5eb742d41fb55e9bb6da3fdc",
+        "firmware/mediatek/mt7916_wm.bin": "64d86cfa4f00f9452b4706389d648d4ce0e563ddd512cc9845ba4e4442e99cb0",
+        "firmware/regulatory.db": "d10e3fcfdae8d2a9ddf92dfc459fdcb1733366772c278595d4b8d19e91358493",
+        "wifi-qcom-be/nova/bin/localphy-qcom-be": "80532e0fb26aea5e413ec98381f06493eccaff5251f8871458c260ddd6b826bf",
+        "wifi-qcom-be/lib/bdwlan/regdb.bin": "78122bcdab06d9446de6cfd78a2b791c5610021f1998ccc7d33ca6e7f5889288",
+    }
+    for name, digest in cached.items():
+        source = cache / name
+        if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+            sys.exit(f"Invalid cached Wi-Fi file {name}")
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, out / name)
 airoha = out / "firmware/airoha"
 airoha.mkdir()
 

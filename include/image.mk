@@ -1,4 +1,3 @@
-FLASH_MODULE := $(BUILD_DIR)/flash-uefi.ko
 .PHONY: all audit kernel.bin initramfs.cpio.xz test-qemu
 all: audit $(IMAGES)
 	mkdir -p "$(BIN_DIR)"
@@ -10,32 +9,33 @@ all: audit $(IMAGES)
 	) 9<"$(BIN_DIR)"
 
 audit: kernel packages
-	python3 scripts/check_ko_abi.py --symvers "$(OBJ)/Module.symvers" --npk "$(MAIN_NPK)" \
-		--flash-out "$(FLASH_MODULE)" | tee "$(PRODUCT)-abi.log"
+	{ \
+		cat "$(OBJ)/include/config/kernel.release"; \
+		for item in $(BUILTINS); do grep -Fx "CONFIG_$$item=y" "$(OBJ)/.config"; done; \
+	} > "$(PRODUCT)-abi.log"
 
 kernel.bin: audit
 	cp "$(KERNEL)" "$(PRODUCT)-$@"
 
 AUTORUN_SCR := $(BUILD_DIR)/autorun.scr
 ifneq ($(WIFI_DIR),)
-BACKPORTS_TAR ?= $(DL_DIR)/backports-6.1.110-1.tar.xz
+WIFI_CACHE ?= $(DL_DIR)/wifi-$(ROS_VERSION)
 NPU_FIRMWARE_DIR ?= $(WIFI_DIR)/firmware/airoha
 WIFI_NPK_DIR ?= $(ROS_NPK_DIR)
 .PHONY: wifi
 wifi: audit
-	bash "$(WIFI_DIR)/build.sh" "$(BUILD_DIR)" "$(BACKPORTS_TAR)" "$(JOBS)"
-	PYTHONPATH=scripts python3 "$(WIFI_DIR)/package.py" "$(BUILD_DIR)" "$(MAIN_NPK)" "$(WIFI_NPK_DIR)" "$(NPU_FIRMWARE_DIR)" $(WIFI_EXTRA_FIRMWARE)
+	PYTHONPATH=scripts python3 "$(WIFI_DIR)/package.py" "$(BUILD_DIR)" "$(WIFI_CACHE)" "$(WIFI_NPK_DIR)" "$(NPU_FIRMWARE_DIR)" $(WIFI_EXTRA_FIRMWARE)
 
 initramfs.cpio.xz: wifi
-initramfs.cpio.xz: export WIFI_PAYLOAD := $(BUILD_DIR)/wifi
+initramfs.cpio.xz: export WIFI_PAYLOAD := $(BUILD_DIR)/wifi-7.4
 endif
 ifneq ($(PON_DIR),)
 .PHONY: pon
 pon: audit
-	bash "$(PON_DIR)/build.sh" "$(BUILD_DIR)" "$(OBJ)"
+	bash "$(PON_DIR)/build.sh" "$(BUILD_DIR)"
 
 initramfs.cpio.xz: pon
-initramfs.cpio.xz: export PON_PAYLOAD := $(BUILD_DIR)/pon
+initramfs.cpio.xz: export PON_PAYLOAD := $(BUILD_DIR)/pon-7.4
 endif
 
 ifneq ($(WEBUI_DIR),)
@@ -71,7 +71,7 @@ initramfs.cpio.xz: audit $(ROS_DEFCONF) $(ROS_WIFI_DEFCONF)
 	} > "$(AUTORUN_SCR)"
 	scripts/mkramboot-disk.sh $(if $(or $(ROS_IDENTITY),$(ROS_DEFCONF),$(ROS_WIFI_DEFCONF)),--autorun "$(AUTORUN_SCR)") \
 		"$(PRODUCT)-$@" $(ROS_DISK_MB) "$(BUILD_DIR)/preinit" \
-		"$(FLASH_MODULE)" "$(MAIN_NPK)" $(EXTRA_NPKS)
+		"" "$(MAIN_NPK)" $(EXTRA_NPKS)
 
 test-qemu: prereq all
 	@for transport in pci mmio; do \

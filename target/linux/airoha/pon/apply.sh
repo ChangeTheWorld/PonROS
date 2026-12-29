@@ -47,7 +47,7 @@ case "$mode" in
     epon-10g-1g|epon-10g-10g) ctrl=oam0 ;;
     *) exit 1 ;;
 esac
-[ -d "$driver" ] || insmod "$base/modules/airoha-xpon.ko"
+[ -d "$driver" ] || exit 1
 [ -e "$driver/$device" ] || printf %s "$device" > "$driver/bind"
 dev=$(option device)
 if [ ! -d "/sys/class/net/$dev/xpon" ]; then
