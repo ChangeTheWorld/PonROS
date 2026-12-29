@@ -7,6 +7,9 @@ import subprocess
 import sys
 import zlib
 
+image = Path(sys.argv[2])
+if image.stat().st_size >= 0x1000000:
+    sys.exit('AN7581 Image must be smaller than the 16 MiB bootm limit')
 directory = Path(sys.argv[1])
 fit = directory / (sys.argv[3] if len(sys.argv) > 3 else 'ramboot.itb')
 components = [('kernel-1', 'Image.lzma'), ('initrd-1', 'initrd.cpio.xz'),
@@ -18,7 +21,7 @@ for index, (node, filename) in enumerate(components):
     data = extracted.read_bytes()
     if data != (directory / filename).read_bytes():
         sys.exit(f'{node}: payload mismatch')
-    if index == 0 and lzma.decompress(data) != Path(sys.argv[2]).read_bytes():
+    if index == 0 and lzma.decompress(data) != image.read_bytes():
         sys.exit('Decompressed kernel mismatch')
     digests = {'crc32': zlib.crc32(data).to_bytes(4, 'big'),
                'sha1': hashlib.sha1(data).digest()}
