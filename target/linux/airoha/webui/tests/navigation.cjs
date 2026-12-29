@@ -85,7 +85,14 @@ async function test(browser) {
     await check(name, false);
     assert.equal(await page.locator("main").getAttribute("data-route"), "#Interface");
     await checkAdvanced("#WebFig");
-    await click("WebFig");
+    if (name === "NPU_Offload") {
+      await page.evaluate(() => { id_WebFig.href = id_WebFig_alt.href = "#Interface"; });
+      await click("WebFig", "Interface");
+    } else {
+      await click("WebFig");
+    }
+    assert.deepEqual(await page.locator("#app-switch .active").evaluateAll(items =>
+      items.map(item => [item.id, item.getAttribute("aria-checked")])), [["id_WebFig", "true"]]);
   }
   await load("Firmware");
   await page.evaluate(() => {

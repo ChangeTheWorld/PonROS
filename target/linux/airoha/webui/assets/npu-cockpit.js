@@ -1254,7 +1254,6 @@
     window.onhashchange = wrapped;
   }
 
-  let previous;
   function show(route) {
     sanitizeWebFig();
     let open = custom(route);
@@ -1265,11 +1264,6 @@
       if (root.parentNode !== page) page.append(root);
       page.classList.add("npu-open");
       const nav = document.getElementById("app-switch");
-      if (!active) previous = nav.querySelector('[aria-checked="true"]');
-      if (previous?.classList.contains("active")) {
-        previous.classList.remove("active");
-        previous.dataset.npuRestore = "true";
-      }
       for (const el of nav.querySelectorAll('[role="menuitemradio"]')) {
         const check = String(el.id === "id_" + route.slice(1));
         el.classList.toggle("active", check === "true");
@@ -1281,12 +1275,12 @@
         button.classList.remove("active");
         button.setAttribute("aria-checked", "false");
       }
-      if (previous?.dataset.npuRestore) {
-        if (!document.querySelector("#app-switch .active")) previous.classList.add("active");
-        delete previous.dataset.npuRestore;
+      if (active && !document.querySelector("#app-switch .active")) {
+        const tab = ["#Quick_Set", "#Terminal"].includes(route) ? route.slice(1) : "WebFig";
+        const item = document.querySelector("#app-switch #id_" + tab);
+        item?.classList.add("active");
+        item?.setAttribute("aria-checked", "true");
       }
-      if (active && !document.querySelector('#app-switch [aria-checked="true"]'))
-        previous?.setAttribute("aria-checked", "true");
     }
     if (open === active && firmware === nextFirmware && pon === nextPon) return;
     $("dialog").close();
