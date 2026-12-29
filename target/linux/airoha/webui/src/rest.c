@@ -120,8 +120,14 @@ static char *record(char *p, struct record *row) {
 #undef FIELD
         if (*p == '"')
             p = string_value(p, dest, size);
-        else
-            p += strcspn(p, ",}");
+        else {
+            size_t n = strcspn(p, ",} \t\r\n");
+            if (n && n < size && (n != 4 || memcmp(p, "null", 4))) {
+                memcpy(dest, p, n);
+                dest[n] = 0;
+            }
+            p += n;
+        }
         if (!p)
             return NULL;
         p = skip_space(p);
@@ -147,6 +153,36 @@ static bool refresh(struct cache *cache, const char *auth) {
     return true;
 }
 
+// Keep conntrack directions distinct from hardware counters.
+static void conntrack(FILE *out) {
+    FILE *f = fopen(PROCFS "net/nf_conntrack", "r");
+    if (!f)
+        f = fopen(PROCFS "net/ip_conntrack", "r");
+    if (!f)
+        return;
+    char line[2048];
+    counter orig_packets = 0, orig_bytes = 0, reply_packets = 0, reply_bytes = 0;
+    unsigned rows = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char *orig = strstr(line, " packets=");
+        char *reply = orig ? strstr(orig + 1, " packets=") : NULL;
+        counter op, ob, rp, rb;
+        if (!reply || sscanf(orig, " packets=%llu bytes=%llu", &op, &ob) != 2 ||
+            sscanf(reply, " packets=%llu bytes=%llu", &rp, &rb) != 2)
+            continue;
+        orig_packets += op;
+        orig_bytes += ob;
+        reply_packets += rp;
+        reply_bytes += rb;
+        rows++;
+    }
+    fclose(f);
+    if (rows)
+        fprintf(out, ",\"conntrack\":{\"flows\":%u,\"orig_packets\":%llu,\"orig_bytes\":%llu,"
+                     "\"reply_packets\":%llu,\"reply_bytes\":%llu}",
+                rows, orig_packets, orig_bytes, reply_packets, reply_bytes);
+}
+
 void router_info(FILE *out, const char *auth) {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     static struct cache cache;
@@ -167,6 +203,7 @@ void router_info(FILE *out, const char *auth) {
             : !strcmp(settings.fastpath, "false") ? "false"
                                                   : "null");
     pthread_mutex_unlock(&lock);
+    conntrack(out);
 }
 
 static struct record leases[128], stations[128], neighbors[256], arp[256];
@@ -231,6 +268,10 @@ static bool parse_ip_addr(const char *ep, int *af, unsigned char out[16]) {
         *af = AF_INET;
         return true;
     }
+    // RouterOS may qualify link-local neighbor addresses with a zone.
+    char *zone = strchr(buf, '%');
+    if (zone)
+        *zone = 0;
     if (inet_pton(AF_INET6, buf, out) == 1) {
         *af = AF_INET6;
         return true;

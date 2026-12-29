@@ -2,7 +2,8 @@
 
 struct flow {
     unsigned slot, ib1, ib2, etype;
-    bool wifi, l2b;
+    bool wifi, l2b, bridge, peer, rx_wlan, accounted;
+    unsigned bind_id;
     unsigned vlan[2];
     char src_mac[18], dst_mac[18];
     char orig[112], nat[112], eth[40];
@@ -41,12 +42,20 @@ static bool parse_flow(char *line, struct flow *f, uint32_t ms) {
         return false;
     f->wifi = bound(f) && (strstr(info, " wifi=1") || port(f) == 7 || port(f) == 3);
     f->l2b = !strcmp(type, "L2B");
+    f->bridge = f->l2b || strstr(info, " l2=1");
+    f->peer = f->bridge && strstr(info, " wifi_peer=1");
+    f->rx_wlan = strstr(info, " rx_wlan=1");
+    f->accounted = !strstr(info, " accounted=0");
+    f->wifi |= f->rx_wlan || f->peer;
+    const char *id = strstr(info, " bind_id=");
+    if (id && sscanf(id, " bind_id=%u", &f->bind_id) != 1)
+        return false;
     if (f->l2b != (((f->ib1 >> 25) & 7) == 2))
         return false;
-    if (f->l2b) {
-        // Native bridge entries carry only an Ethernet pair, without an IP tuple.
+    if (f->bridge) {
+        // Native L2B has no IP tuple. Linux 7.4 keeps the original five-tuple.
         int end = 0;
-        if (orig || nat ||
+        if ((f->l2b && (orig || nat)) || (!f->l2b && !orig) ||
             sscanf(eth, " eth=%17[0-9a-fA-F:]->%17[0-9a-fA-F:] etype=%*4x data=%*8x vlan=%5u,%5u%n",
                    f->src_mac, f->dst_mac, &f->vlan[0], &f->vlan[1], &end) != 4 ||
             eth + end != info || f->vlan[0] > UINT16_MAX || f->vlan[1] > UINT16_MAX ||
@@ -58,13 +67,21 @@ static bool parse_flow(char *line, struct flow *f, uint32_t ms) {
     if (nat)
         sscanf(nat, " new=%111s", f->nat);
     uint32_t key = 2166136261u ^ (f->ib1 >> 25);
-    for (char *p = *f->orig ? f->orig : f->eth; *p; p++)
-        key = (key ^ (unsigned char)*p) * 16777619u;
-    if (f->l2b)
-        key ^= (f->vlan[0] << 16) | f->vlan[1];
+    if (f->bridge && !f->l2b && !strstr(f->orig, "->"))
+        return false;
+    if (f->bridge && !strcmp(f->orig, f->nat))
+        f->nat[0] = 0;
+    // A recycled slot can keep its tuple but change direction, lease or redirect.
+    const char *parts[] = {f->orig, f->nat, f->eth};
+    for (size_t i = 0; i < COUNT(parts); i++) {
+        for (const char *p = parts[i]; *p; p++)
+            key = (key ^ (unsigned char)*p) * 16777619u;
+    }
+    key ^= f->ib2 ^ f->etype ^ f->bind_id ^ (f->vlan[0] << 16) ^ f->vlan[1];
+    key = key * 16777619u + f->rx_wlan * 4 + f->bridge * 2 + f->accounted;
     typeof(*history) *old = &history[f->slot];
     uint32_t dt = ms - old->ms;
-    if (old->tuple == key && dt && dt < 60000) {
+    if (f->accounted && old->tuple == key && dt && dt < 60000) {
         f->bps = delta(f->bytes, old->bytes) * 8000.0 / dt;
         f->pps = delta(f->packets, old->packets) * 1000.0 / dt;
     }
@@ -86,7 +103,7 @@ static int rank_flow(const void *a, const void *b) {
 static struct flow top[256];
 static size_t count;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static unsigned unbound, wifi, bound_count, pon_count;
+static unsigned unbound, wifi, bound_count, pon_count, ipv4, ipv6, bridges, peers;
 static counter sampled;
 static bool available;
 
@@ -120,6 +137,7 @@ static void scan(void) {
         return;
     sampled = ms;
     count = unbound = wifi = bound_count = pon_count = 0;
+    ipv4 = ipv6 = bridges = peers = 0;
     FILE *file = fopen(PPE "entries", "r");
     if (!file)
         file = fopen(PPE "bind", "r");
@@ -135,6 +153,14 @@ static void scan(void) {
             bound_count++;
             pon_count += port(&f) == 2;
             wifi += f.wifi;
+            bridges += f.bridge;
+            peers += f.peer;
+            if (!f.l2b) {
+                if (((f.ib1 >> 25) & 7) >= 4)
+                    ipv6++;
+                else
+                    ipv4++;
+            }
         } else
             unbound++;
         retain(f);
@@ -293,13 +319,24 @@ static void emit(FILE *out, const struct flow *f) {
             ports[port(f)], f->ib2 & 31);
     if (f->wifi && (port(f) == 7 || port(f) == 3)) {
         bool wed = port(f) == 3;
-        unsigned band = wed ? f->ib2 & 1 : (f->etype >> 11) & 1;
+        // 7.4 uses NBQ = band * 2 + queue. The older driver exports the band directly.
+        unsigned wed_band = f->bind_id ? (f->ib2 >> 1) & 1 : f->ib2 & 1;
+        unsigned band = wed ? wed_band : (f->etype >> 11) & 1;
         unsigned wcid = wed ? (f->etype >> 6) & 255 : f->etype & 2047;
         fprintf(out, "\"Wi-Fi %s (WCID %u)\"", band ? "5G" : "2.4G", wcid);
         fprintf(out, ",\"wcid\":%u", wcid);
     } else
         quote(out, egress(f));
     fprintf(out, ",\"wifi\":%s", f->wifi ? "true" : "false");
+    fprintf(out, ",\"l2\":%s,\"wifi_peer\":%s,\"rx_wlan\":%s,\"accounted\":%s",
+            f->bridge ? "true" : "false", f->peer ? "true" : "false",
+            f->rx_wlan ? "true" : "false", f->accounted ? "true" : "false");
+    if (f->bridge && !f->l2b) {
+        fputs(",\"src_mac\":", out);
+        quote(out, f->src_mac);
+        fputs(",\"dst_mac\":", out);
+        quote(out, f->dst_mac);
+    }
     if (f->l2b) {
         bridge_endpoint(out, "src", f->src_mac);
         bridge_endpoint(out, "dst", f->dst_mac);
@@ -314,12 +351,17 @@ static void emit(FILE *out, const struct flow *f) {
     quote(out, f->nat);
     fputs(",\"eth\":", out);
     quote(out, f->eth);
-    fprintf(out, ",\"packets\":%llu,\"bytes\":%llu,\"rate_bps\":%.0f,\"pps\":%.2f,", f->packets,
-            f->bytes, f->bps, f->pps);
+    if (f->accounted)
+        fprintf(out, ",\"packets\":%llu,\"bytes\":%llu,\"rate_bps\":%.0f,\"pps\":%.2f,",
+                f->packets, f->bytes, f->bps, f->pps);
+    else
+        fputs(",\"packets\":null,\"bytes\":null,\"rate_bps\":null,\"pps\":null,", out);
     if (f->l2b) {
         fputs("\"client_mac\":", out);
         quote(out, f->dst_mac);
-    } else if (snat)
+    } else if (f->rx_wlan)
+        client_info(out, src, f->src_mac, "");
+    else if (snat)
         client_info(out, src, "", "");
     else if (dnat)
         client_info(out, ndst, dmac, "");
@@ -336,8 +378,10 @@ void flows(FILE *out, const char *auth) {
     pthread_mutex_lock(&lock);
     scan();
     refresh_clients(auth);
-    fprintf(out, "{\"available\":%s,\"bound\":%u,\"unbound\":%u,\"wifi\":%u,\"entries\":[",
+    fprintf(out, "{\"available\":%s,\"bound\":%u,\"unbound\":%u,\"wifi\":%u,",
             available ? "true" : "false", bound_count, unbound, wifi);
+    fprintf(out, "\"ipv4\":%u,\"ipv6\":%u,\"l2\":%u,\"wifi_peer\":%u,\"entries\":[",
+            ipv4, ipv6, bridges, peers);
     for (size_t i = 0; i < count; i++) {
         if (i)
             fputc(',', out);
