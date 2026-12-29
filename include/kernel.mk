@@ -1,36 +1,27 @@
-FRAGMENTS := target/linux/generic/config-5.6-ros $(BOARD_DIR)/config-5.6 \
-             $(wildcard $(BOARD_DIR)/$(SUBTARGET)/config-5.6) $(DEVICE_CONFIG)
-DTS_DIR := $(LINUX)/arch/arm64/boot/dts/$(BOARD)
 DTB := $(OBJ)/arch/arm64/boot/dts/$(BOARD)/$(DEVICE_DTS).dtb
 KERNEL := $(OBJ)/arch/arm64/boot/Image
+KMAKE = $(MAKE) -C "$(LINUX)" O="$(OBJ)" ARCH=arm64 LOCALVERSION= CROSS_COMPILE=$(CROSS_COMPILE)
+BUILTINS := ROUTEROS_74_COMPAT PPP PPPOE WIREGUARD
+ifneq ($(DEVICE_DTS),)
+BUILTINS += NET_AIROHA NET_AIROHA_NPU NET_AIROHA_SOC_WED NET_AIROHA_FLOW_STATS \
+            ROS_FLOW_OFFLOAD MT7915E AIROHA_XPON AIROHA_EN7572 AIROHA_PAGED_BOSA \
+            MTD_UBI MTD_UBI_NVMEM UBIFS_FS MTD_SPI_NAND MTD_NAND_MTK
+endif
 
 .PHONY: prepare kernel
 prepare: prereq
-	mkdir -p "$(LINUX)" "$(OBJ)" "$(OUT)"
-ifneq ($(KERNEL_SRC),)
-	test -f "$(KERNEL_SRC)/Kconfig"
-	rsync -a --no-times --checksum --delete --exclude=.git "$(KERNEL_SRC)/" "$(LINUX)/"
-else
-	git init -q "$(BUILD_DIR)/source"
-	git -C "$(BUILD_DIR)/source" cat-file -e "$(KERNEL_GIT_REV)^{commit}" 2>/dev/null || \
-		git -C "$(BUILD_DIR)/source" fetch --depth 1 "$(KERNEL_GIT_URL)" "$(KERNEL_GIT_REV)"
-	git -C "$(BUILD_DIR)/source" checkout -q --detach "$(KERNEL_GIT_REV)"
-	rsync -a --no-times --checksum --delete --exclude=.git "$(BUILD_DIR)/source/" "$(LINUX)/"
-endif
-	for p in $(sort $(wildcard $(BOARD_DIR)/patches-5.6/*.patch)); do patch -d "$(LINUX)" -p1 < "$$p"; done
+	test -f "$(LINUX)/arch/arm64/configs/qemu_ros74_defconfig"
+	mkdir -p "$(OBJ)" "$(OUT)"
+	$(KMAKE) qemu_ros74_defconfig
 ifneq ($(DEVICE_DTS),)
-	mkdir -p "$(DTS_DIR)"
-	rsync -a --no-times --checksum $(BOARD_DIR)/dts/*.dts* "$(DTS_DIR)/"
+	$(KMAKE) an7581_ros74.config
 endif
-	scripts/kconfig-merge.sh "$(LINUX)" "$(OBJ)" $(FRAGMENTS)
+	for item in $(BUILTINS); do grep -Fx "CONFIG_$$item=y" "$(OBJ)/.config"; done
 
 kernel: prepare
-	$(MAKE) -C "$(LINUX)" O="$(OBJ)" ARCH=arm64 CROSS_COMPILE=$(CROSS_COMPILE) -j$(JOBS) Image modules $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
-	test -s "$(OBJ)/kernel/ros_abi_compat.o"
-	grep -Fx '5.6.3' "$(OBJ)/include/config/kernel.release"
-ifneq ($(DRIVER_SYMBOLS),)
-	for symbol in $(DRIVER_SYMBOLS); do grep -Fw "$$symbol" "$(OBJ)/System.map"; done
-endif
+	$(KMAKE) -j$(JOBS) Image $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
+	grep -Fx '7.4.0' "$(OBJ)/include/config/kernel.release"
 ifneq ($(DEVICE_DTS),)
+	for symbol in $(DRIVER_SYMBOLS); do grep -Fw "$$symbol" "$(OBJ)/System.map"; done
 	python3 scripts/check_dtb.py "$(DTB)" --mode raw --board "$(firstword $(DEVICE_SUPPORTED_DEVICES))"
 endif

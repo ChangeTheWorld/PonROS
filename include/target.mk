@@ -27,6 +27,12 @@ ifneq ($(filter test-qemu,$(MAKECMDGOALS)),)
 override PROFILE := qemu_virt
 override TARGET := armsr/generic
 endif
+ifeq ($(TARGET),airoha)
+override TARGET := airoha/an7581
+endif
+ifneq ($(DEVICE),)
+PROFILE ?= $(DEVICE)
+endif
 ifeq ($(origin PROFILE),undefined)
 PROFILE := $(if $(TARGET),$(firstword $(profiles.$(TARGET))),fiberhome_hg5585f-ct)
 endif
