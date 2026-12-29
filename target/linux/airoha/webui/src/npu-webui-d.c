@@ -432,7 +432,7 @@ static void request(FILE *io) {
         return;
     }
     const char prefix[] = "POST /api/firmware/";
-    if (!strcmp(route, "GET /api/firmware")) {
+    if (!strcmp(route, "GET /api/firmware") || !strcmp(route, "GET /api/firmware/status")) {
         headers(io, 200, origin);
         fw_status(io);
     } else if (!strncmp(route, prefix, sizeof(prefix) - 1)) {
