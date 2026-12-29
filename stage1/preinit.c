@@ -12,6 +12,7 @@
 
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <endian.h>
 #include <errno.h>
 #include "persist.h"
 #include <fcntl.h>
@@ -77,7 +78,7 @@ static int disk_identity(int disk)
 	uint32_t sizes[2];
 	if (ioctl(disk, BLKGETSIZE64, &bytes) || bytes < 1536)
 		return -1;
-	off_t offsets[] = {512, bytes - 512};
+	off_t offsets[2] = {512};
 	for (int i = 0; i < 2; i++) {
 		uint8_t *h = headers[i];
 		uint32_t crc;
@@ -88,6 +89,16 @@ static int disk_identity(int disk)
 		memset(h + 16, 0, 4);
 		if (sizes[i] < 92 || sizes[i] > 512 || crc != gpt_crc(h, sizes[i]))
 			return -1;
+		if (i == 0) {
+			/* The image may end before the RAM disk does. */
+			uint64_t alt_lba;
+
+			memcpy(&alt_lba, h + 32, sizeof(alt_lba));
+			alt_lba = le64toh(alt_lba);
+			if (alt_lba < 2 || alt_lba >= bytes / 512 || alt_lba > INT64_MAX / 512)
+				return -1;
+			offsets[1] = alt_lba * 512;
+		}
 	}
 	int fd = open(STATE "/disk_id.bin", O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
 	if (fd < 0) {
