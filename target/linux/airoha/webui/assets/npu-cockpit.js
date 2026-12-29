@@ -1230,7 +1230,7 @@
     pending = retry;
     if (!$("dialog").open) $("dialog").showModal();
   }
-  let previous, previousHash = "";
+  let previous;
   function show(route) {
     let open = custom(route);
     const nextFirmware = route === firmwareHash, nextPon = route === "#PON";
@@ -1344,22 +1344,29 @@
           event.preventDefault();
           event.stopImmediatePropagation();
           if (link.closest("#genMenu")) document.getElementById("genMenuButton")?.click();
-          if (!active && !custom(location.hash)) previousHash = location.hash;
+          initialRoute = null;
           if (location.hash !== link.hash) window.history.pushState(null, "", link.hash);
           show(link.hash);
-        } else if (
-          active &&
-          (link.closest("#app-switch") || /^#(Quick_Set|Advanced|WebFig|Terminal)/.test(link.hash))
-        ) {
-          if (custom(location.hash)) {
-            const target = link.hash || (previousHash && !custom(previousHash) ? previousHash : "");
-            window.history.replaceState(null, "", location.pathname + location.search + target);
-          }
-          show("");
+        } else if (link.closest("#app-switch, #genMenu")) {
+          // Let anchor navigation change the URL and notify WebFig. Keep the
+          // overlay in sync with the current URL until navigation commits.
+          initialRoute = null;
         }
       },
       true,
     );
+    window.addEventListener("popstate", () => {
+      initialRoute = null;
+      integrate();
+    });
+    // Chromium may run an earlier window.onhashchange handler first when
+    // traversing history. Filter custom entries at WebFig's entry point too.
+    const nativeRoute = window.onhashchange;
+    if (nativeRoute) {
+      window.onhashchange = function (event) {
+        if (!custom(location.hash)) return nativeRoute.call(this, event);
+      };
+    }
     window.addEventListener(
       "hashchange",
       (event) => {
