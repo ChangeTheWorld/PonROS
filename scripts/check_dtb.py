@@ -265,6 +265,13 @@ xpon = '/soc/ethernet@1fb64000'
 for path in (clock, i2c, bosa, pcs, xpon, gdm2):
     active(path)
 expect(i2c, 'clocks', handles_for(clock), 'x')
+
+wdt = '/soc/watchdog@1fbf0100'
+active(wdt)
+expect(wdt, 'compatible', 'airoha,en7581-wdt')
+expect(wdt, 'reg', '0 1fbf0100 0 3c', 'x')
+expect(wdt, 'clock-names', 'bus')
+expect(wdt, 'clocks', handles_for('/soc/clock-controller@1fb00000') + ' 2', 'x')
 expect(bosa, 'reg', addr, 'x')
 frontend = 'airoha,en7572' if spi else 'airoha,paged-bosa'
 require(frontend in prop(bosa, 'compatible').split(), 'Wrong BOSA')
