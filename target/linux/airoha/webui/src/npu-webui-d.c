@@ -221,6 +221,10 @@ static void firmware_post(FILE *io, const char *route, const char *origin, const
         reject_request(io, 404, origin);
         return;
     }
+    if (fw_read_only()) {
+        reject_request(io, 403, origin);
+        return;
+    }
     if (have > len || ((stage || upgrade) ? (!len || len > 64 * 1024 * 1024)
                        : flash || clear   ? (!len || len > 512)
                                           : len != 0)) {

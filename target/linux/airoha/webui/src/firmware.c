@@ -4,6 +4,7 @@
 #include <limits.h>
 #include <mntent.h>
 #include <mtd/ubi-user.h>
+#include <mtd/mtd-user.h>
 #include <signal.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
@@ -18,7 +19,7 @@
 #define BACKUP "/ram/ponros-upgrade-bak"
 #define STATUS "/ram/persist-status.json"
 #define VOLUME "ubi0:rootfs_data"
-#define SYS "/sys/class/ubi/"
+#define SYS SYSFS "class/ubi/"
 #define CHUNK (128 * 1024)
 
 // Index only bounded references into the input. Reject duplicate sibling keys.
@@ -572,6 +573,34 @@ void fw_json(FILE *out, const struct fw_info *i) {
     fputc('}', out);
 }
 
+static bool sysfs_number(const char *path, unsigned long *value) {
+    char buf[64], *end;
+    if (!read_text(path, buf, sizeof(buf)) || !isdigit((unsigned char)buf[0]))
+        return false;
+    errno = 0;
+    *value = strtoul(buf, &end, 0);
+    return !errno && end != buf && !end[strspn(end, " \t\r\n")];
+}
+
+bool fw_read_only(void) {
+    char cmdline[4096], path[128], *save;
+    size_t len = read_text(PROCFS "cmdline", cmdline, sizeof(cmdline));
+    if (!len || len == sizeof(cmdline) - 1)
+        return true;
+    for (char *arg = strtok_r(cmdline, " \t\r\n", &save); arg;
+         arg = strtok_r(NULL, " \t\r\n", &save)) {
+        if (!strcmp(arg, "ponros.persist=0"))
+            return true;
+    }
+    // Follow ubi0 to its backing partition. The bootloader is always protected.
+    unsigned long mtd, flags, ro;
+    if (!sysfs_number(SYS "ubi0/ro_mode", &ro) || ro ||
+        !sysfs_number(SYS "ubi0/mtd_num", &mtd))
+        return true;
+    snprintf(path, sizeof(path), SYSFS "class/mtd/mtd%lu/flags", mtd);
+    return !sysfs_number(path, &flags) || !(flags & MTD_WRITEABLE);
+}
+
 static int mounted(void) {
     FILE *fp = setmntent("/proc/mounts", "r");
     if (!fp)
@@ -653,7 +682,8 @@ void fw_status(FILE *out) {
         quote(out, buf + at);
     }
     bool persistent = mounted() == 1;
-    fprintf(out, "],\"mode\":\"%s\",\"persist\":", persistent ? "persistent" : "ramboot");
+    fprintf(out, "],\"mode\":\"%s\",\"read_only\":%s,\"persist\":",
+            persistent ? "persistent" : "ramboot", boolean(fw_read_only()));
     if (persistent && read_text(STATUS, buf, sizeof(buf)))
         fputs(buf, out);
     else
@@ -721,7 +751,11 @@ static const char *signal_persist(int sig, unsigned timeout, bool required) {
     return sig == SIGUSR1 ? "Persistence sync timed out" : "Persistence stop timed out";
 }
 
-const char *fw_sync(void) { return signal_persist(SIGUSR1, 2000, true); }
+const char *fw_sync(void) {
+    if (fw_read_only())
+        return "Storage is read-only";
+    return signal_persist(SIGUSR1, 2000, true);
+}
 
 // A NULL destination means physical removal. Never follow links in the tree.
 static bool tree_at(int src, const char *name, int dst, const char *target) {
@@ -814,6 +848,8 @@ static bool flush_mount(void) {
 }
 
 const char *fw_reset(void) {
+    if (fw_read_only())
+        return "Storage is read-only";
     if (mounted() != 1)
         return "Persistent storage is not mounted";
     const char *error = signal_persist(SIGTERM, 3000, false);
@@ -1007,6 +1043,8 @@ static const char *install(int fd, struct layout *l, struct fw_info *info, byte 
 }
 
 const char *fw_flash(const char *path, const char *expected, bool keep) {
+    if (fw_read_only())
+        return "Storage is read-only";
     struct fw_info info;
     struct layout l = {0};
     byte *data = inspect_snapshot(path, NULL, &info, &l);

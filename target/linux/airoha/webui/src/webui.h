@@ -15,8 +15,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PPE "/sys/kernel/debug/ppe/"
-#define DT "/proc/device-tree/"
+#ifndef WEBUI_ROOT
+#define WEBUI_ROOT ""
+#endif
+#define SYSFS WEBUI_ROOT "/sys/"
+#define PROCFS WEBUI_ROOT "/proc/"
+#define PPE SYSFS "kernel/debug/ppe/"
+#define DT PROCFS "device-tree/"
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 typedef unsigned long long counter;
 static inline counter now_ms(void) {

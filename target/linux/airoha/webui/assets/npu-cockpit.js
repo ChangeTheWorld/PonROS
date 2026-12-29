@@ -953,6 +953,7 @@
     working = false,
     image = null,
     persistent = false,
+    readOnly = true,
     reconnecting = false;
 
   function initFirmware() {
@@ -1026,9 +1027,9 @@
   }
 
   function fwButtons() {
-    for (const selector of ["#fw-sync", "#fw-clear", "#fw-file", "#fw-keep"]) $(selector).disabled = working;
-    $("#fw-flash").disabled = working || !image?.valid || !image.compatible_match || !image.enough_space;
-    $("#fw-reset").disabled = working || !persistent;
+    for (const selector of ["#fw-sync", "#fw-clear", "#fw-file", "#fw-keep"]) $(selector).disabled = working || readOnly;
+    $("#fw-flash").disabled = working || readOnly || !image?.valid || !image.compatible_match || !image.enough_space;
+    $("#fw-reset").disabled = working || readOnly || !persistent;
   }
 
   function showImage(info, error) {
@@ -1059,12 +1060,14 @@
   function renderFirmware(data) {
     const { version: v, persist: p, ubi } = data;
     persistent = data.mode === "persistent";
+    readOnly = data.read_only ?? !persistent;
     $("#fw-version").innerHTML =
       `<strong>${esc(v.DIST)} ${esc(v.VERSION)}</strong>Build ${esc(v.BUILD)} · Kernel ${esc(data.kernel)}<br>${esc(data.board)}`;
     $("#fw-mode").innerHTML = persistent
       ? '<strong class="green">Persistent (UBIFS)</strong>'
       : '<strong class="amber">RAMBoot (Volatile)</strong>';
-    $("#fw-sync").hidden = !persistent;
+    if (readOnly) $("#fw-mode").append(" · Read-only");
+    $("#fw-sync").hidden = !persistent || readOnly;
     $("#fw-last").innerHTML = p
       ? `<strong>${new Date(p.last_sync_epoch * 1000).toLocaleString()}</strong>${fmt(p.files_synced, 0)} files · ${fmt(p.sync_count, 0)} syncs`
       : "<strong>—</strong>";
@@ -1093,7 +1096,7 @@
   }
 
   function stage(file) {
-    if (working || !file) return;
+    if (working || readOnly || !file) return;
     if (!/\.itb$/i.test(file.name) || file.size < 4 * 1048576 || file.size > 60 * 1048576) {
       showImage(null, "Select a .itb image between 4 and 60 MiB.");
       return;
@@ -1124,7 +1127,7 @@
   }
 
   async function perform(action, body) {
-    if (working) return;
+    if (working || readOnly) return;
     working = true;
     clearTimeout(timer);
     controller?.abort();

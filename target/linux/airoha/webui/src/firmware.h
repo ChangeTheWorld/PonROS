@@ -14,6 +14,7 @@ struct fw_info {
 bool fw_inspect(const char *path, const char *compat_override, struct fw_info *info);
 void fw_json(FILE *out, const struct fw_info *info);
 void fw_status(FILE *out);
+bool fw_read_only(void);
 const char *fw_flash(const char *path, const char *expected, bool keep);
 const char *fw_sync(void);
 const char *fw_reset(void);
