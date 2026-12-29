@@ -272,9 +272,9 @@ static void radios(FILE *out, bool full) {
             fputc(',', out);
         seen |= 1u << id;
         fprintf(out, "{\"name\":\"phy%u\"", id);
+        npu_rx(out, id);
         if (full) {
             char path[256], buf[1024];
-            npu_rx(out, id);
             const char *files[] = {"channel",   "band",     "width",  "aqm",
                                    "rx_queues", "stations", "chanctx"};
             for (size_t j = 0; j < COUNT(files); j++) {
@@ -414,6 +414,7 @@ void status(FILE *out, const char *auth) {
     temperatures(out);
     module_switch(out, "npu_enable", MT7915 "npu_enable");
     module_switch(out, "wed_enable", MT7915 "wed_enable");
+    wed_tx(out);
     fputs(",\"radios\":", out);
     radios(out, false);
     fputc(',', out);

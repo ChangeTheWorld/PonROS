@@ -94,6 +94,8 @@ def run(root):
     phy = data["radios"][0]
     assert phy["station_count"] == 1 and phy["netdevs"] == ["wifi2"] and "32" in phy["rx_queues"]
     rx = phy["npu_rx"]
+    assert status["radios"][0]["npu_rx"] == rx
+    assert status["wed_tx"] == data["wed_tx"]
     assert (rx["authorized"], rx["sleeping"], rx["ppe_learn"], rx["last_crsn"]) == (2, 1, 4294967298, 15)
     assert rx["band1_packets"] == 61 and rx["band1_consumer"] == 12
     assert data["wed_tx"][0]["dma_idx"] == 16 and data["ppe"]["tdma_uncounted"] == 1
