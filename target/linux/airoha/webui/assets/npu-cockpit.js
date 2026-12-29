@@ -247,10 +247,16 @@
       ports = t.pse?.ports || [];
     const stalled = ports[7]?.iq >= 120 && ports[7].oq === 0;
     $("#npu-device").textContent = [s.identity || s.hostname, s.soc, s.model].filter(Boolean).join(" · ");
+    const accounting = p.ifc_total == null ? "" :
+      " · IFC " + p.ifc_used + "/" + p.ifc_total + " · TDMA uncounted " + p.tdma_uncounted;
+    const sensors = (t.temperatures || s.temperatures || [])
+      .filter((sensor) => sensor.temp_mc != null)
+      .map((sensor) => esc(sensor.name) + " " + fmt(sensor.temp_mc / 1000) + " °C");
+    if (!sensors.length && s.temp_mc != null) sensors.push(fmt(s.temp_mc / 1000) + " °C");
     $("#npu-system").innerHTML =
       `<b class="${s.npu && s.wdt_cores === 8 ? "green" : "amber"}">NPU ${s.npu ? `${s.wdt_cores}/8 RV32` : "offline"}</b>
  ${s.sha256 ? `<code title="${esc(s.firmware)}">SHA-256 ${esc(s.sha256)}</code>` : ""}
- ${s.temp_mc != null ? fmt(s.temp_mc / 1000) + " °C" : ""} ${s.cpu_khz ? fmt(s.cpu_khz / 1000, 0) + " MHz" : ""}
+ ${sensors.join(" · ")} ${s.cpu_khz ? fmt(s.cpu_khz / 1000, 0) + " MHz" : ""}
  ${s.fastpath != null ? "FastPath " + (s.fastpath ? "on" : "off") : ""}`;
     controls();
     const drops = t.mmio
@@ -276,8 +282,8 @@
         "PPE bound flows",
         fmt(p.bound_flows, 0),
         "BND",
-        `IPv4 ${fmt(p.ipv4_flows, 0)} · IPv6 ${fmt(p.ipv6_flows, 0)} · Wi-Fi ${fmt(p.wifi_flows ?? flows.wifi, 0)}<br>L2B ${fmt(p.l2_flows ?? s.l2_flows, 0)} · Wi-Fi Peer ${fmt(p.wifi_peer_flows ?? s.wifi_peer_flows, 0)}`,
-        `+${fmt(p.offload_adds, 0)} adds · −${fmt(p.offload_dels, 0)} dels · <span class="${p.offload_errs ? "rose" : ""}">${fmt(p.offload_errs, 0)} errors</span>`,
+        `IPv4 ${fmt(p.ipv4_flows ?? flows.ipv4, 0)} · IPv6 ${fmt(p.ipv6_flows ?? flows.ipv6, 0)} · Wi-Fi ${fmt(p.wifi_flows ?? flows.wifi, 0)}<br>L2B ${fmt(p.l2_flows ?? s.l2_flows ?? flows.l2, 0)} · Wi-Fi Peer ${fmt(p.wifi_peer_flows ?? s.wifi_peer_flows ?? flows.wifi_peer, 0)}`,
+        `+${fmt(p.offload_adds, 0)} adds · −${fmt(p.offload_dels, 0)} dels · <span class="${p.offload_errs ? "rose" : ""}">${fmt(p.offload_errs, 0)} errors</span>${accounting}`,
         pct(p.bound_flows, p.bound_flows + flows.unbound),
       ),
       card(
@@ -306,10 +312,16 @@
             `<div class="${(i === 7 && stalled) || drops ? "rose" : iq + oq > 100 ? "amber" : "blue"}"><b>P${i}</b> <small>${["CDM1", "GDM1", "GDM2", "GDM3", "PPE1", "CDM2", "CDM3", "CDM4", "PPE2", "GDM4"][i]}</small><div>${iq} / ${oq}</div>${bar((iq + oq) / 1.28)}<small>${i === 7 ? (stalled ? "Stalled" : "Recycling") : fmt(drops, 0) + " drops"}</small></div>`,
         )
         .join("") || "<small>FE counters unavailable</small>";
+    const radioDetails = (r) => {
+      const details = [...(r.netdevs || [])];
+      if (r.npu_rx?.authorized != null) details.push(r.npu_rx.authorized + " authorized");
+      if (r.npu_rx?.ppe_learn != null) details.push(fmt(r.npu_rx.ppe_learn, 0) + " PPE learns");
+      return details.length ? " · " + esc(details.join(" · ")) : "";
+    };
     $(".radios").innerHTML = (t.radios || [])
       .map(
         (r) =>
-          `<div><b>${esc(r.band || (r.frequency_mhz ? (r.frequency_mhz < 3000 ? "2.4 GHz" : r.frequency_mhz < 5925 ? "5 GHz" : "6 GHz") : r.name))}</b> ${esc([r.channel && "Ch " + r.channel, r.width].filter(Boolean).join(" · "))} <small>${r.station_count ?? r.clients ?? "—"} clients · ${fmt(r.aqm_drops, 0)} AQM drops</small></div>`,
+          `<div><b>${esc(r.band || (r.frequency_mhz ? (r.frequency_mhz < 3000 ? "2.4 GHz" : r.frequency_mhz < 5925 ? "5 GHz" : "6 GHz") : r.name))}</b> ${esc([r.channel && "Ch " + r.channel, r.width].filter(Boolean).join(" · "))} <small>${r.station_count ?? r.clients ?? "—"} clients · ${fmt(r.aqm_drops, 0)} AQM drops${radioDetails(r)}</small></div>`,
       )
       .join("");
     topology();
@@ -376,7 +388,7 @@
     const clients = new Map();
     let wifiRate = 0;
     for (const f of flows.entries) {
-      const rate = f.rate_bps / 1e6;
+      const rate = (f.rate_bps ?? 0) / 1e6;
       const wireless = f.wifi ?? (f.band || f.egress === "Wi-Fi");
       const lane = f.state !== "BND" ? 2 : wireless ? 1 : 0;
       if (lane === 1) wifiRate += rate;
@@ -576,8 +588,9 @@
       return `<td><b class="l2b">L2B</b>${vlan}</td><td>${endpoints.join(" → ")}</td>`;
     }
     const name = f.hostname ? `<b class="blue">${esc(f.hostname)} </b>` : "";
+    const kind = f.wifi_peer ? "Wi-Fi peer" : f.l2 ? "L2 bridge" : f.proto;
     const signal = [f.band, f.rssi && f.rssi + " dBm"].filter(Boolean).join(" ");
-    return `<td>${esc(f.proto)} <small>${esc(f.family)}</small></td><td>${name}${esc(f.src)} → ${esc(f.dst)}<small>${esc(signal)}</small></td>`;
+    return `<td>${esc(kind)} <small>${esc(f.family)}</small></td><td>${name}${esc(f.src)} → ${esc(f.dst)}<small>${esc(signal)}</small></td>`;
   }
   function table() {
     const bnd = $('[data-group="filter"] button').getAttribute("aria-pressed") === "true";
@@ -596,7 +609,7 @@
       rows
         .map(
           (f) =>
-            `<tr><td><b class="${f.state === "BND" ? "green" : "amber"}">${esc(f.state)}</b></td>${flowCells(f)}<td>${esc(f.nat || "—")}</td><td title="${esc(f.pse_port)} · Q${f.nbq}">${esc(f.egress)}</td><td class="green">${fmt(f.rate_bps / 1e6, 3)}</td><td>${fmt(f.packets, 0)} / ${fmt(f.bytes, 0)}</td></tr>`,
+            `<tr><td><b class="${f.state === "BND" ? "green" : "amber"}">${esc(f.state)}</b></td>${flowCells(f)}<td>${esc(f.nat || "—")}</td><td title="${esc(f.pse_port)} · Q${f.nbq}">${esc(f.egress)}</td><td class="green">${f.accounted === false ? "—" : fmt(f.rate_bps / 1e6, 3)}</td><td>${fmt(f.packets, 0)} / ${fmt(f.bytes, 0)}</td></tr>`,
         )
         .join("") ||
       `<tr><td colspan="7">${flows.available === false ? "PPE flow table unavailable" : "No matching flows"}</td></tr>`;

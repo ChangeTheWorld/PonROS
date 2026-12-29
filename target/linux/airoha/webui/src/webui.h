@@ -45,6 +45,12 @@ static inline void quote(FILE *out, const char *s) {
     }
     fputc('"', out);
 }
+static inline const char *l2_control(void) {
+    return access(PPE "l2_offload", F_OK) == 0 ? PPE "l2_offload" : PPE "l2_offload_enable";
+}
+static inline const char *peer_control(void) {
+    return access(PPE "wifi_peer_offload", F_OK) == 0 ? PPE "wifi_peer_offload" : PPE "wifi_peer_enable";
+}
 void init_hardware(void);
 int pon_flows(void);
 void init_ports(void);

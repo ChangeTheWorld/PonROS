@@ -3,7 +3,8 @@
 #include <sys/mman.h>
 #include <sys/utsname.h>
 
-#define PHY "/sys/kernel/debug/ieee80211/"
+#define PHY SYSFS "kernel/debug/ieee80211/"
+#define MT7915 SYSFS "module/mt7915e/parameters/"
 #define RESERVED DT "reserved-memory/"
 #define FIRMWARE "en7581_MT7916_npu_rv32.bin"
 
@@ -37,9 +38,9 @@ static void number(FILE *out, const char *path) {
 
 static void bridge_settings(FILE *out) {
     fputs("\"l2_offload_enable\":", out);
-    number(out, PPE "l2_offload_enable");
+    number(out, l2_control());
     fputs(",\"wifi_peer_enable\":", out);
-    number(out, PPE "wifi_peer_enable");
+    number(out, peer_control());
 }
 
 // Status needs only bridge counts. Telemetry also consumes the full PPE sample.
@@ -47,7 +48,7 @@ static bool ppe_stats(FILE *out, counter *bytes, counter *packets) {
     FILE *stats = fopen(PPE "stats", "r");
     char key[64];
     counter value;
-    bool l2 = false, peer = false;
+    bool l2 = false, peer = false, have_bytes = false, have_packets = false;
     while (stats && fscanf(stats, "%63s %llu", key, &value) == 2) {
         if (!strcmp(key, "l2_flows"))
             l2 = true;
@@ -55,22 +56,25 @@ static bool ppe_stats(FILE *out, counter *bytes, counter *packets) {
             peer = true;
         else if (!bytes)
             continue;
-        if (!strcmp(key, "hw_bytes"))
+        if (!strcmp(key, "hw_bytes")) {
             *bytes = value;
-        if (!strcmp(key, "hw_packets"))
+            have_bytes = true;
+        }
+        if (!strcmp(key, "hw_packets")) {
             *packets = value;
+            have_packets = true;
+        }
         fputc(',', out);
         quote(out, key);
         fprintf(out, ":%llu", value);
     }
-    bool have_stats = stats != NULL;
     if (stats)
         fclose(stats);
     if (!l2)
         fputs(",\"l2_flows\":null", out);
     if (!peer)
         fputs(",\"wifi_peer_flows\":null", out);
-    return have_stats;
+    return have_bytes && have_packets;
 }
 
 static void ppe(FILE *out) {
@@ -137,17 +141,125 @@ static void config(FILE *out) {
                     h >> 16 & 255, h >> 8 & 255, h & 255, lo >> 16 & 255, lo >> 8 & 255, lo & 255);
         }
         if (!strcmp(key, "gdm1_fwd") || !strcmp(key, "gdm4_fwd") || !strcmp(key, "lan_mac") ||
-            !strcmp(key, "wan_mac")) {
+            !strcmp(key, "wan_mac") || !strcmp(key, "ifc_ports")) {
             fprintf(out, ",\"%s\":", key);
             quote(out, value);
+        }
+        if (!strcmp(key, "wed0") || !strcmp(key, "wed1") || !strcmp(key, "ifc_enabled") ||
+            !strcmp(key, "filter_generation")) {
+            if (*value && strspn(value, "0123456789") == strlen(value))
+                fprintf(out, ",\"%s\":%lu", key, strtoul(value, NULL, 10));
         }
     }
     fclose(f);
 }
 
+static void module_switch(FILE *out, const char *key, const char *path) {
+    char text[16];
+    load(path, text, sizeof(text));
+    fprintf(out, ",\"%s\":", key);
+    if (text[0] == 'Y' || text[0] == '1')
+        fputs("true", out);
+    else if (text[0] == 'N' || text[0] == '0')
+        fputs("false", out);
+    else
+        fputs("null", out);
+}
+
+static void temperatures(FILE *out) {
+    glob_t sensors = {0}, zones = {0};
+    glob(SYSFS "class/hwmon/hwmon*/temp1_input", 0, NULL, &sensors);
+    glob(SYSFS "class/thermal/thermal_zone*/temp", 0, NULL, &zones);
+    fputs(",\"temp_mc\":", out);
+    if (zones.gl_pathc || sensors.gl_pathc)
+        number(out, zones.gl_pathc ? zones.gl_pathv[0] : sensors.gl_pathv[0]);
+    else
+        fputs("null", out);
+    fputs(",\"temperatures\":[", out);
+    for (size_t i = 0; i < sensors.gl_pathc; i++) {
+        char *path = sensors.gl_pathv[i];
+        fprintf(out, "%s{\"temp_mc\":", i ? "," : "");
+        number(out, path);
+        strcpy(strrchr(path, '/') + 1, "name");
+        fputs(",\"name\":", out);
+        string_file(out, path);
+        fputc('}', out);
+    }
+    fputc(']', out);
+    globfree(&sensors);
+    globfree(&zones);
+}
+
+static void wed_tx(FILE *out) {
+    glob_t files = {0};
+    glob(SYSFS "kernel/debug/wed*/txinfo", 0, NULL, &files);
+    fputs(",\"wed_tx\":[", out);
+    bool comma = false;
+    for (size_t i = 0; i < files.gl_pathc; i++) {
+        unsigned index;
+        if (sscanf(files.gl_pathv[i], SYSFS "kernel/debug/wed%u/txinfo", &index) != 1)
+            continue;
+        FILE *f = fopen(files.gl_pathv[i], "r");
+        if (!f)
+            continue;
+        char line[192], path[24];
+        unsigned ring, count, cpu, dma;
+        while (fgets(line, sizeof(line), f)) {
+            if (sscanf(line, "%u %23s %*x %u %u %u", &ring, path, &count, &cpu, &dma) != 5)
+                continue;
+            fprintf(out, "%s{\"wed\":%u,\"ring\":%u,\"path\":", comma ? "," : "", index, ring);
+            quote(out, path);
+            fprintf(out, ",\"count\":%u,\"cpu_idx\":%u,\"dma_idx\":%u}", count, cpu, dma);
+            comma = true;
+        }
+        fclose(f);
+    }
+    fputc(']', out);
+    globfree(&files);
+}
+
+// npu_rx has scalar fields (including two on its first line) and per-band rows.
+static void npu_rx(FILE *out, unsigned id) {
+    char path[256], line[512];
+    snprintf(path, sizeof(path), PHY "phy%u/mt76/npu_rx", id);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    fputs(",\"npu_rx\":{", out);
+    bool comma = false;
+    while (fgets(line, sizeof(line), f)) {
+        if (!strcmp(line, "inactive\n")) {
+            fputs("\"started\":0", out);
+            break;
+        }
+        char *cursor = line, key[40], *end;
+        unsigned band;
+        int consumed = 0;
+        bool grouped = sscanf(line, "band%u: %n", &band, &consumed) == 1 && consumed > 0;
+        cursor += consumed;
+        while (*cursor) {
+            consumed = 0;
+            if (sscanf(cursor, " %39[a-z0-9_]%*[:=] %n", key, &consumed) != 1 || !consumed)
+                break;
+            cursor += consumed;
+            counter value = strtoull(cursor, &end, 0);
+            if (end == cursor || (*end && !isspace((unsigned char)*end)))
+                break;
+            fprintf(out, "%s\"", comma ? "," : "");
+            if (grouped)
+                fprintf(out, "band%u_", band);
+            fprintf(out, "%s\":%llu", key, value);
+            comma = true;
+            cursor = end;
+        }
+    }
+    fputc('}', out);
+    fclose(f);
+}
+
 static void radios(FILE *out, bool full) {
     glob_t list = {0};
-    glob("/sys/class/ieee80211/phy*", 0, NULL, &list);
+    glob(SYSFS "class/ieee80211/phy*", 0, NULL, &list);
     glob(PHY "phy*", list.gl_pathc ? GLOB_APPEND : 0, NULL, &list);
     unsigned seen = 0;
     fputc('[', out);
@@ -162,13 +274,18 @@ static void radios(FILE *out, bool full) {
         fprintf(out, "{\"name\":\"phy%u\"", id);
         if (full) {
             char path[256], buf[1024];
+            npu_rx(out, id);
             const char *files[] = {"channel",   "band",     "width",  "aqm",
                                    "rx_queues", "stations", "chanctx"};
             for (size_t j = 0; j < COUNT(files); j++) {
                 snprintf(path, sizeof(path), PHY "phy%u/%s", id, files[j]);
                 if (!load(path, buf, sizeof(buf))) {
                     snprintf(path, sizeof(path), PHY "phy%u/mt76/%s", id, files[j]);
-                    if (!load(path, buf, sizeof(buf)))
+                    if (!load(path, buf, sizeof(buf)) && !strcmp(files[j], "rx_queues")) {
+                        snprintf(path, sizeof(path), PHY "phy%u/mt76/rx-queues", id);
+                        load(path, buf, sizeof(buf));
+                    }
+                    if (!buf[0])
                         continue;
                 }
                 size_t length = strlen(buf);
@@ -198,14 +315,20 @@ static void radios(FILE *out, bool full) {
             glob(path, 0, NULL, &dirs);
             if (dirs.gl_pathc) {
                 unsigned clients = 0;
+                fputs(",\"netdevs\":[", out);
                 for (size_t j = 0; j < dirs.gl_pathc; j++) {
+                    const char *dev = strstr(dirs.gl_pathv[j], "/netdev:") + 8;
+                    snprintf(path, sizeof(path), "%.*s", (int)strcspn(dev, "/"), dev);
+                    if (j)
+                        fputc(',', out);
+                    quote(out, path);
                     glob_t stations = {0};
                     snprintf(path, sizeof(path), "%s/*", dirs.gl_pathv[j]);
                     glob(path, 0, NULL, &stations);
                     clients += stations.gl_pathc;
                     globfree(&stations);
                 }
-                fprintf(out, ",\"station_count\":%u", clients);
+                fprintf(out, "],\"station_count\":%u", clients);
             }
             globfree(&dirs);
         }
@@ -275,7 +398,7 @@ void status(FILE *out, const char *auth) {
     fputs(",\"kernel\":", out);
     quote(out, uts.release);
     fprintf(out, ",\"uptime\":%ld,\"npu\":%s,\"wdt_cores\":%u,\"firmware\":", up.tv_sec,
-            access("/sys/module/airoha_npu", F_OK) ? "false" : "true", cores);
+            access(SYSFS "module/airoha_npu", F_OK) && !cores ? "false" : "true", cores);
     const char *sha = getenv("NPU_SHA256");
     quote(out, sha ? FIRMWARE : "");
     fputs(",\"sha256\":", out);
@@ -288,14 +411,9 @@ void status(FILE *out, const char *auth) {
     reserved(out);
     fputs("],\"cpu_khz\":", out);
     number(out, "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
-    glob_t zones = {0};
-    glob("/sys/class/thermal/thermal_zone*/temp", 0, NULL, &zones);
-    fputs(",\"temp_mc\":", out);
-    if (zones.gl_pathc)
-        number(out, zones.gl_pathv[0]);
-    else
-        fputs("null", out);
-    globfree(&zones);
+    temperatures(out);
+    module_switch(out, "npu_enable", MT7915 "npu_enable");
+    module_switch(out, "wed_enable", MT7915 "wed_enable");
     fputs(",\"radios\":", out);
     radios(out, false);
     fputc(',', out);
@@ -461,6 +579,8 @@ static void sample(FILE *out) {
     if (fe)
         buffers(out);
     cpu(out);
+    temperatures(out);
+    wed_tx(out);
     fputs(",\"radios\":", out);
     radios(out, true);
     fputc('}', out);

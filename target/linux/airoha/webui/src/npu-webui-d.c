@@ -99,7 +99,7 @@ static int control(const char *p) {
         arg != (action == FLUSH ? 0 : action == MINIMUM ? MINIMUM : ENABLE))
         return 400;
     const char *paths[] = {NULL, PPE "offload_enable", PPE "offload_min_pkts", PPE "flush",
-                           PPE "wifi_offload_enable", PPE "l2_offload_enable", PPE "wifi_peer_enable"};
+                           PPE "wifi_offload_enable", l2_control(), peer_control()};
     int fd = open(paths[action], O_WRONLY);
     if (fd < 0)
         return 503;
