@@ -86,6 +86,18 @@ TARGET=${TARGET:-unknown}
 BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
 install -m 0755 "$(dirname "$PREINIT")/ponros-persist-d" "$ROS_ROOT/ponros/bin/"
+if [[ -n ${ROS_SERVICE_DIR:-} && -s $ROS_SERVICE_DIR/modules.order ]]; then
+	while read -r object; do
+		module="$ROS_SERVICE_DIR/${object##*/}"
+		module="${module%.o}.ko"
+		dir="$ROS_ROOT/ponros/modules/7.4.0/kernel/net/netfilter"
+		case ${module##*/} in
+			nf_nat_h323.ko|nf_nat_pptp.ko) dir="${dir%/*}/ipv4/netfilter" ;;
+		esac
+		mkdir -p "$dir"
+		install -m 0644 "$module" "$dir/"
+	done < "$ROS_SERVICE_DIR/modules.order"
+fi
 install -m 0755 ros/files/rc.local "$ROS_ROOT/ponros/rc.local"
 printf '#!/bin/sh\nexec /flash/ponros/rc.local\n' > "$ROS_ROOT/rw/disk/rc.local"
 chmod 0755 "$ROS_ROOT/rw/disk/rc.local"

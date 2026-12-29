@@ -1,6 +1,9 @@
 #!/bin/sh
 export PATH=/pckg/option/bin:/bin:/sbin
 base=/flash/ponros
+if [ -d "$base/modules" ] && [ ! -d /lib/modules/7.4.0 ]; then
+    mount -t overlay -o "ro,lowerdir=$base/modules:/lib/modules" overlay /lib/modules
+fi
 if grep -Eq '(^| )ponros\.persist=1( |$)' /proc/cmdline && [ -f "$base/persist-ready" ]; then
     setsid "$base/bin/ponros-persist-d" </dev/null >/ram/ponros-persist-d.log 2>&1 &
 fi

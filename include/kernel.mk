@@ -21,9 +21,13 @@ endif
 	for item in $(BUILTINS); do grep -Fx "CONFIG_$$item=y" "$(OBJ)/.config"; done
 
 kernel: prepare
-	$(KMAKE) -j$(JOBS) Image $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
+	$(KMAKE) -j$(JOBS) Image modules $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
 	grep -Fx '7.4.0' "$(OBJ)/include/config/kernel.release"
 ifneq ($(DEVICE_DTS),)
+	test -z "$$(grep '=m$$' "$(OBJ)/.config")"
+	for module in nf_{conntrack,nat}_{ftp,tftp,irc,h323,sip,pptp}; do \
+		grep -Fx "net/netfilter/ros74/$$module.o" "$(OBJ)/net/netfilter/ros74/modules.order"; \
+	done
 	for symbol in $(DRIVER_SYMBOLS); do grep -Fw "$$symbol" "$(OBJ)/System.map"; done
 	python3 scripts/check_dtb.py "$(DTB)" --mode raw --board "$(firstword $(DEVICE_SUPPORTED_DEVICES))"
 endif

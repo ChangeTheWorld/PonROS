@@ -62,6 +62,7 @@ endif
 PONROS_BUILD_TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 ROS_WIFI_DEFCONF ?= $(if $(WIFI_DIR),ros/files/defconf-wifi.rsc)
 export PONROS_BUILD_TAG PROFILE TARGET ROS_VERSION
+initramfs.cpio.xz: export ROS_SERVICE_DIR := $(OBJ)/net/netfilter/ros74
 initramfs.cpio.xz: audit $(ROS_DEFCONF) $(ROS_WIFI_DEFCONF)
 	$(MAKE) -C stage1 OUT="$(BUILD_DIR)"
 	{ \
