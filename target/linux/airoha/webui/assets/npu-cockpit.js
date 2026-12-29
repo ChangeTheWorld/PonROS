@@ -1231,8 +1231,32 @@
     pending = retry;
     if (!$("dialog").open) $("dialog").showModal();
   }
+  const advancedSelector = "#id_WebFig, #id_WebFig_alt";
+  let lastWebFigHref = "#WebFig";
+  function sanitizeWebFig() {
+    const links = document.querySelectorAll(advancedSelector);
+    for (const link of links) {
+      if (link.hash && !custom(link.hash)) lastWebFigHref = link.hash;
+    }
+    for (const link of links) {
+      if (custom(link.hash)) link.setAttribute("href", lastWebFigHref);
+    }
+  }
+
+  // WebFig can install its handler after boot when sign-in completes.
+  function wrapHashchange() {
+    const orig = window.onhashchange;
+    if (!orig || orig._npuWrapped) return;
+    function wrapped(event) {
+      if (!custom(location.hash)) return orig.call(this, event);
+    }
+    wrapped._npuWrapped = true;
+    window.onhashchange = wrapped;
+  }
+
   let previous;
   function show(route) {
+    sanitizeWebFig();
     let open = custom(route);
     const nextFirmware = route === firmwareHash, nextPon = route === "#PON";
     const page = document.getElementById("page");
@@ -1292,6 +1316,8 @@
     restart();
   }
   function integrate() {
+    wrapHashchange();
+    sanitizeWebFig();
     for (const [selector, mobile] of [
       ["#app-switch", false],
       ["#genMenu", true],
@@ -1341,18 +1367,14 @@
       (event) => {
         const link = event.target.closest("a, #app-switch [role=menuitemradio], #app-switch button");
         if (!link) return;
-        if (custom(link.hash)) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          if (link.closest("#genMenu")) document.getElementById("genMenuButton")?.click();
-          initialRoute = null;
-          if (location.hash !== link.hash) window.history.pushState(null, "", link.hash);
-          show(link.hash);
-        } else if (link.closest("#app-switch, #genMenu")) {
-          // Let anchor navigation change the URL and notify WebFig. Keep the
-          // overlay in sync with the current URL until navigation commits.
-          initialRoute = null;
-        }
+        initialRoute = null;
+        sanitizeWebFig();
+        if (link.matches(advancedSelector) || !custom(link.hash)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (link.closest("#genMenu")) document.getElementById("genMenuButton")?.click();
+        if (location.hash !== link.hash) window.history.pushState(null, "", link.hash);
+        show(link.hash);
       },
       true,
     );
@@ -1360,17 +1382,11 @@
       initialRoute = null;
       integrate();
     });
-    // Chromium may run an earlier window.onhashchange handler first when
-    // traversing history. Filter custom entries at WebFig's entry point too.
-    const nativeRoute = window.onhashchange;
-    if (nativeRoute) {
-      window.onhashchange = function (event) {
-        if (!custom(location.hash)) return nativeRoute.call(this, event);
-      };
-    }
+    wrapHashchange();
     window.addEventListener(
       "hashchange",
       (event) => {
+        initialRoute = null;
         if (custom(location.hash)) event.stopImmediatePropagation();
         integrate();
       },
@@ -1380,12 +1396,12 @@
     const initialHash = location.hash;
     let initialRoute = custom(initialHash) && document.getElementById("startup");
     new MutationObserver((records) => {
-      if (initialRoute && !initialRoute.isConnected) {
+      if (initialRoute && (!initialRoute.isConnected || initialRoute.hidden)) {
         initialRoute = null;
         window.history.replaceState(null, "", initialHash);
       }
       if (records.some((r) => !root.contains(r.target))) integrate();
-    }).observe(document.body, { childList: true, subtree: true });
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "hidden"] });
     integrate();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
