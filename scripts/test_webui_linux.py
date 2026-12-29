@@ -14,6 +14,7 @@ HARNESS = r"""
 int main(int argc, char **argv) {
     if (argc != 2)
         return 2;
+    init_ports();
     if (!strcmp(argv[1], "telemetry"))
         telemetry(stdout);
     else if (!strcmp(argv[1], "status"))
@@ -100,6 +101,12 @@ def run(root):
     assert rx["band1_packets"] == 61 and rx["band1_consumer"] == 12
     assert data["wed_tx"][0]["dma_idx"] == 16 and data["ppe"]["tdma_uncounted"] == 1
     assert data["ratio"] is None and "hw_bytes" not in data["ppe"]
+    assert "gdm2" not in get("status")["ethernet"]
+    put("proc/device-tree/soc/ethernet@1fb50000/ethernet@2/ros-name", "pon1\0")
+    assert get("status")["ethernet"]["gdm2"] == "pon1"
+    put(ppe + "stats", "hw_bytes 8589934593\nhw_packets 4294967297\nbound_flows 4")
+    counters = get("telemetry")["ppe"]
+    assert counters["hw_bytes"] == 8589934593 and counters["hw_packets"] == 4294967297
     put("sys/class/ubi/ubi0/mtd_num", "3")
     for persist, ro, flags, expected in [(1, 0, "0xc00", False), (0, 0, "0xc00", True),
                                          (1, 1, "0xc00", True), (1, 0, "0x800", True), (1, 0, "bad", True)]:

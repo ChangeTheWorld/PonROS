@@ -424,7 +424,7 @@
       t.mmio ? Math.max(0, t.mbps - t.hw_mbps) : null,
     ];
     const rate = (i) => (t.gdm?.[i] ? t.gdm[i].rx_mbps + t.gdm[i].tx_mbps : null);
-    const { gdm1 = [], gdm4 } = status.ethernet ?? {};
+    const { gdm1 = [], gdm2, gdm4 } = status.ethernet ?? {};
     const firstPort = Number(gdm1[0]?.slice(5));
     const switchPorts = gdm1.length > 1 && gdm1.every((name, i) => name === "ether" + (firstPort + i))
       ? gdm1[0] + "–" + (firstPort + gdm1.length - 1)
@@ -432,6 +432,7 @@
     const left = soc
       ? [
           ["GDM1", switchPorts ? "Switch · " + switchPorts : "Switch", rate(0)],
+          ...(gdm2 || t.gdm?.[1]?.rx || t.gdm?.[1]?.tx ? [["GDM2", "PON · pon1", rate(1)]] : []),
           ...(gdm4 ? [["GDM4", "2.5G · " + gdm4, rate(3)]] : []),
         ]
       : [[flows.entries.some((f) => f.family === "L2B") ? "LAN / WAN" : "WAN", mbps(t.mmio ? t.mbps : null), t.mbps]];

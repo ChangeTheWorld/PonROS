@@ -179,13 +179,13 @@ int pon_flows(void) {
 
 static const char *ports[] = {"CDM1", "GDM1", "GDM2", "GDM3", "PPE1", "CDM2", "CDM3", "CDM4",
                               "PPE2", "GDM4", "CDM5", "P11",  "P12",  "P13",  "P14",  "Drop"};
-static char interfaces[7][32];
+static char interfaces[8][32];
 
 void init_ports(void) {
     for (size_t i = 0; i < COUNT(interfaces); i++) {
         char node[128], path[160], status[16];
-        if (i == 6)
-            snprintf(node, sizeof(node), DT "soc/ethernet@1fb50000/ethernet@4");
+        if (i >= 6)
+            snprintf(node, sizeof(node), DT "soc/ethernet@1fb50000/ethernet@%d", i == 6 ? 4 : 2);
         else
             snprintf(node, sizeof(node), DT "soc/switch@1fb58000/ports/port@%zu", i);
         snprintf(path, sizeof(path), "%s/status", node);
@@ -218,7 +218,11 @@ void ethernet_ports(FILE *out) {
         quote(out, interfaces[i]);
         first = false;
     }
-    fputs("],\"gdm4\":", out);
+    fputc(']', out);
+    if (!strcmp(interfaces[7], "pon1") || !access(SYSFS "class/net/pon1", F_OK) ||
+        !access(SYSFS "class/net/eth0/xpon", F_OK) || !access(SYSFS "class/net/gdm2/xpon", F_OK))
+        fputs(",\"gdm2\":\"pon1\"", out);
+    fputs(",\"gdm4\":", out);
     if (*interfaces[6])
         quote(out, interfaces[6]);
     else
