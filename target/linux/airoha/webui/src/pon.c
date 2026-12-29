@@ -546,6 +546,8 @@ static void simulate(Json *cfg, Json *line, Json *opt, Json *agent, Json *dp, Js
 
 // Child arguments are fixed, never interpreted as shell source.
 static char *capture(char *const argv[]) {
+    if (access(argv[0], X_OK))
+        return NULL;
     int pipefd[2], status;
     if (pipe2(pipefd, O_CLOEXEC))
         return NULL;
@@ -757,6 +759,10 @@ static void rates(Json *dp, const char *dir) {
     }
     last = now;
 }
+static bool control_available(void) {
+    return sim() || (!access(BASE "bin/ponctl", X_OK) && !access(BASE "apply.sh", R_OK));
+}
+
 static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *hw, bool diag) {
     const char *mode = value(line, "mode");
     bool ep = *mode == 'e';
@@ -780,9 +786,7 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
             cJSON_SetValuestring(get(hw, "frontend"), fmodel);
         }
     }
-    flag(out, "available",
-         snapshot || has_frontend || !access("/sys/module/airoha_paged_bosa", F_OK) ||
-             !access("/sys/module/airoha_en7572", F_OK));
+    flag(out, "available", snapshot || has_frontend || !access("/sys/class/net/pon1/xpon", R_OK));
     const char *state = !*mode       ? "Disabled"
                         : !snapshot  ? "Unavailable"
                         : ep && link ? "MPCP Registered"
@@ -905,6 +909,7 @@ static Json *snapshot(Json *cfg, bool diag, bool privileged) {
     Json *x = get(cfg, "xpon");
     const char *mode = line_mode(cfg);
     flag(out, "sim_mode", sim());
+    flag(out, "control_available", control_available());
     str(line, "device", value(x, "device"));
     str(line, "netdev", "pon1");
     str(line, "mode", mode);
@@ -973,6 +978,9 @@ static int dispatch(const char *route, const char *auth, Json *body, Json **resp
         privileged = authorized(auth);
     if (!status && !privileged)
         return 401;
+    if ((!strcmp(route, "POST /api/pon/config") || !strcmp(route, "POST /api/pon/action")) &&
+        !control_available())
+        return 503;
     if (list || add || id) {
         Json *rows = vlans(auth);
         if (!rows)
