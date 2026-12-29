@@ -166,7 +166,7 @@ firmware = ' '.join(f'airoha/en7581_MT7916_npu_{part}.bin'
                     for part in ('rv32', 'data'))
 if (prop(npu, 'status') != 'okay' or
         prop(npu, 'firmware-name') != firmware or
-        prop(npu, 'memory-region-names') != 'binary pkt ba' or
+        prop(npu, 'memory-region-names') != 'firmware pkt ba' or
         prop(npu, 'memory-region', 'x') != handles_for(binary, pkt, ba) or
         prop(pkt, 'reg', 'x') != '0 94000000 0 1000000' or
         prop(ba, 'reg', 'x') != '0 95000000 0 200000' or
@@ -231,12 +231,17 @@ flags = [arg for arg in boot if arg.startswith('ponros.persist=')]
 modes = {'raw': [], 'ramboot': ['ponros.persist=0'], 'sysupgrade': ['ponros.persist=1']}
 mode = args.mode or next((k for k, v in modes.items() if flags == v), None)
 require(mode and flags == modes[mode] and 'ubi.mtd=ubi' in boot, 'Invalid UBI bootargs')
+if mode != 'raw':
+    for arg in ('ros_ppe=1', 'nf_conntrack.acct=1', 'mt7915e.wed_enable=1',
+                'mt7915e.npu_enable=1', 'ros_ppe_l2=1'):
+        key = arg.split('=')[0] + '='
+        require([item for item in boot if item.startswith(key)] == [arg], f'Invalid {key}')
 require(has(ubi, 'read-only') == (mode == 'ramboot'), f'Invalid {mode} UBI protection')
 print(mode, 'BL2 read-only, UBI', 'read-only' if mode == 'ramboot' else 'writable')
 
 
 def cell(name, offset, size, indexed=False):
-    path = f'{factory}/{name}@{offset:x}'
+    path = f'{factory}/nvmem-layout/{name}@{offset:x}'
     expect(path, 'reg', f'{offset:x} {size:x}', 'x')
     if indexed:
         expect(path, 'compatible', 'mac-base')
@@ -251,8 +256,8 @@ def bind(node, ref, name='mac-address'):
     expect(node, 'nvmem-cells', ref, 'x')
 
 
-i2c = '/soc/i2c0@1fbf8000'
-clock = '/soc/i2cclock'
+i2c = '/soc/i2c@1fbf8000'
+clock = '/clock-20000000'
 addr = '50' if spi else '51'
 bosa = i2c + '/optical-front-end@' + addr
 pcs = '/soc/pcs@1fa08000'
@@ -297,5 +302,5 @@ if spi:
         expect(band, 'reg', str(index), 'u')
         bind(band, ref)
 else:
-    bind(gdm2, cell('mac-address', 0x2000, 6))
+    bind(gdm2, cell('mac-address', 0x2000, 6, True) + ' 0')
 print(frontend, 'I2C, PCS, PON, factory and radio consumers OK')

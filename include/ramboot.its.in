@@ -1,12 +1,12 @@
 /dts-v1/;
 
 / {
-	description = "RouterOS v7 ARM64 RAMBoot FIT for @PROFILE@";
+	description = "RouterOS v7 ARM64 @MODE@ FIT for @PROFILE@";
 	#address-cells = <1>;
 
 	images {
 		kernel-1 {
-			description = "Linux 5.6.3 RouterOS ARM64";
+			description = "Linux 7.4.0 RouterOS ARM64";
 			data = /incbin/("Image.lzma");
 			type = "kernel";
 			arch = "arm64";
@@ -23,7 +23,7 @@
 		};
 
 		initrd-1 {
-			description = "RouterOS v7 RAMBoot initramfs";
+			description = "RouterOS v7 @MODE@ initramfs";
 			data = /incbin/("initrd.cpio.xz");
 			type = "ramdisk";
 			arch = "arm64";
@@ -55,7 +55,7 @@
 	configurations {
 		default = "config-1";
 		config-1 {
-			description = "RouterOS RAMBoot (@PROFILE@)";
+			description = "RouterOS @MODE@ (@PROFILE@)";
 			kernel = "kernel-1";
 			ramdisk = "initrd-1";
 			fdt = "fdt-1";
