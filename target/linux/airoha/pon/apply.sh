@@ -7,7 +7,7 @@ pidfile=/ram/airoha-pond.line0.pid
 socket=/ram/airoha-pond.line0.sock
 logfile=/ram/pon-apply.log
 exec 2>"$logfile"
-[ -d /sys/module/airoha_en7572 ] || [ -d /sys/module/airoha_paged_bosa ] || exit 1
+[ -d /sys/bus/i2c/drivers/airoha-en7572 ] || [ -d /sys/bus/i2c/drivers/airoha-paged-bosa ] || exit 1
 # Read data only. Never source the UCI file.
 option() {
     sed -n "/^[[:space:]]*option[[:space:]]*$1[[:space:]]/ {
@@ -47,7 +47,7 @@ case "$mode" in
     epon-10g-1g|epon-10g-10g) ctrl=oam0 ;;
     *) exit 1 ;;
 esac
-[ -d /sys/module/airoha_xpon ] || insmod "$base/modules/airoha-xpon.ko"
+[ -d "$driver" ] || insmod "$base/modules/airoha-xpon.ko"
 [ -e "$driver/$device" ] || printf %s "$device" > "$driver/bind"
 dev=$(option device)
 if [ ! -d "/sys/class/net/$dev/xpon" ]; then

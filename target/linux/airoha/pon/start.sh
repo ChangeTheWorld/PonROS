@@ -12,7 +12,13 @@ if [ -d /flash/ponros/wifi/firmware/airoha/en7572 ]; then
     fw=/flash/ponros/wifi/firmware
 fi
 printf %s "$fw" > /sys/module/firmware_class/parameters/path
-for module in airoha-pon-frontend-core airoha-paged-bosa airoha-en7572; do
-    [ -d "/sys/module/$(echo "$module" | tr - _)" ] || insmod "$base/modules/$module.ko"
+# Built-in providers register I2C drivers even without a /sys/module entry.
+for module in airoha-paged-bosa airoha-en7572; do
+    [ ! -d "/sys/bus/i2c/drivers/$module" ] || continue
+    if [ -f "$base/modules/airoha-pon-frontend-core.ko" ] &&
+       [ ! -d /sys/module/airoha_pon_frontend_core ]; then
+        insmod "$base/modules/airoha-pon-frontend-core.ko"
+    fi
+    insmod "$base/modules/$module.ko"
 done
 exec /pckg/option/bin/sh "$base/apply.sh"
