@@ -45,7 +45,7 @@ Tested on Ubuntu 24.04 (`x86_64` or native `arm64`). Both hosts produce `arm64` 
 sudo apt-get update
 sudo apt-get install -y build-essential git patch util-linux coreutils bc bison flex libssl-dev libelf-dev \
   rsync curl unzip xz-utils python3 python3-pyelftools squashfs-tools gdisk e2fsprogs \
-  dosfstools device-tree-compiler u-boot-tools qemu-system-arm
+  dosfstools device-tree-compiler u-boot-tools qemu-system-arm gcc-riscv64-unknown-elf
 # x86_64 hosts also need the arm64 cross-toolchain:
 sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross
 ```

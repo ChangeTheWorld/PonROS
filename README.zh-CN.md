@@ -45,7 +45,7 @@ PonROS 将 **主线 Linux 7.4 内核** 与 **MikroTik RouterOS 7.25.3 (ARM64)** 
 sudo apt-get update
 sudo apt-get install -y build-essential git patch util-linux coreutils bc bison flex libssl-dev libelf-dev \
   rsync curl unzip xz-utils python3 python3-pyelftools squashfs-tools gdisk e2fsprogs \
-  dosfstools device-tree-compiler u-boot-tools qemu-system-arm
+  dosfstools device-tree-compiler u-boot-tools qemu-system-arm gcc-riscv64-unknown-elf
 # x86_64 主机另需安装 arm64 交叉工具链：
 sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross
 ```
