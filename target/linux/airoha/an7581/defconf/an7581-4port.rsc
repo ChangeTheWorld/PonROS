@@ -20,3 +20,5 @@
 /ip dhcp-server add name=defconf interface=bridge address-pool=default-dhcp disabled=no
 /ip dhcp-server network add address=192.168.9.0/24 gateway=192.168.9.1 dns-server=192.168.9.1 comment="defconf"
 /ip dns set allow-remote-requests=yes
+
+/system ntp client set enabled=yes servers=ntp.aliyun.com,time.cloudflare.com,pool.ntp.org
