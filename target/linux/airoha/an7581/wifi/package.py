@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from check_ko_abi import extract_squashfs_from_npk
-from tools import pipeline_order, tdma_length_guard
+from tools import pipeline_order, tdma_enqueue_lock, tdma_length_guard
 
 
 def unpack(npk, dest, files, digest=None):
@@ -88,9 +88,10 @@ for name in sys.argv[5:]:
 
 rv32 = npu_firmware / "en7581_MT7916_npu_rv32.bin"
 guarded = tdma_length_guard.guard(rv32.read_bytes())
-patched = pipeline_order.fix_order(guarded)
-expected = "1647724e5886faec6aae0dd721fc537043900e8cd54a0edab032cd91abc52426"
-if len(patched) != 98260 or hashlib.sha256(patched).hexdigest() != expected:
+ordered = pipeline_order.fix_order(guarded)
+patched = tdma_enqueue_lock.serialize_enqueue(ordered)
+expected = "c2ac0920cf8ba5cf9a3168335ab0557d04cf83afc5090b40afaff207c3140339"
+if len(patched) > 0x40000 or hashlib.sha256(patched).hexdigest() != expected:
     sys.exit("Unexpected patched MT7916 NPU firmware size or checksum")
 (airoha / rv32.name).write_bytes(patched)
 shutil.copy2(npu_firmware / "en7581_MT7916_npu_data.bin", airoha)
