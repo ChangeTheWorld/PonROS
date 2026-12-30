@@ -86,6 +86,7 @@ def run_console(proc, master, log, timeout, allow_trial):
     pending = b''
     commands = list(COMMANDS)
     failures = []
+    license_retries = 8
     previous = None
     logged_in = False
     password_set = False
@@ -128,7 +129,16 @@ def run_console(proc, master, log, timeout, allow_trial):
                 continue
             failure = check_output(previous, screen, allow_trial)
             if failure:
-                failures.append(failure)
+                if previous == LICENSE and license_retries > 0:
+                    license_retries -= 1
+                    time.sleep(1.5)
+                    commands.insert(0, LICENSE)
+                else:
+                    if previous == LICENSE:
+                        print('Unexpected license output:',
+                              screen.decode('utf-8', 'replace').strip(),
+                              flush=True)
+                    failures.append(failure)
             if not commands:
                 if not logged_in:
                     failures.append('MikroTik login prompt missing')
