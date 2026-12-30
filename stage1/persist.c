@@ -181,18 +181,21 @@ static int copy_regular(int src, int dst, const char *name, const char *tmp,
 		return -1;
 	if (old && old->st_size == st->st_size && old->st_mode == st->st_mode &&
 	    same_time(old->st_mtim, st->st_mtim)) {
-		if (st->st_size > (off_t)sizeof(buf)) {
-			close(in);
-			return 0;
-		}
 		int prev = openat(dst, name, O_RDONLY | O_NOFOLLOW);
 		if (prev < 0)
 			goto done;
-		bool equal = pread(in, buf, st->st_size, 0) == st->st_size &&
-			read(prev, other, st->st_size) == st->st_size &&
-			!memcmp(buf, other, st->st_size);
+		off_t offset = 0;
+		while (offset < st->st_size) {
+			off_t left = st->st_size - offset;
+			size_t len = left > (off_t)sizeof(buf) ? sizeof(buf) : (size_t)left;
+			if (pread(in, buf, len, offset) != (ssize_t)len ||
+			    pread(prev, other, len, offset) != (ssize_t)len ||
+			    memcmp(buf, other, len))
+				break;
+			offset += len;
+		}
 		close(prev);
-		if (equal) {
+		if (offset == st->st_size) {
 			result = 0;
 			goto done;
 		}

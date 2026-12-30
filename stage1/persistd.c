@@ -18,7 +18,8 @@
 #define MOUNT "/ram/persist"
 #define SOURCE "/flash/rw"
 #define PIDFILE "/ram/ponros-persist-d.pid"
-#define EVENTS (IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE | IN_ATTRIB)
+#define CLOCK_FILE MOUNT "/ponros/clock.epoch"
+#define EVENTS (IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE | IN_ATTRIB)
 
 static int notify_fd, disk_watch, root_watch;
 
@@ -78,9 +79,10 @@ static int changed(void)
 	return 0;
 }
 
-static int flush_state(int volume)
+static int flush_state(int volume, bool force_clock)
 {
 	static unsigned count;
+	static time_t last_saved_clock;
 	char status[256];
 	/* Watch each directory before reading it, including newly moved trees. */
 	int next = inotify_init1(IN_CLOEXEC);
@@ -91,8 +93,19 @@ static int flush_state(int volume)
 	notify_fd = next;
 	disk_watch = root_watch = -1;
 	int files = copy_tree(SOURCE, MOUNT "/ponros/rw", watch_dir);
+	time_t now = time(NULL);
+	bool save_clock = now >= MIN_VALID_EPOCH &&
+		(force_clock || !last_saved_clock || now - last_saved_clock >= 300);
+	if (save_clock) {
+		char epoch[32];
+		int len = snprintf(epoch, sizeof(epoch), "%lld\n", (long long)now);
+		if (atomic_write(CLOCK_FILE, epoch, len, 0644))
+			files = -1;
+	}
 	if (syncfs(volume) || files < 0)
 		return -1;
+	if (save_clock)
+		last_saved_clock = now;
 	int len = snprintf(status, sizeof(status),
 		"{\"mode\":\"persistent\",\"mounted\":true,\"last_sync_epoch\":%lld,"
 		"\"sync_count\":%u,\"files_synced\":%d,\"ubi_vol\":\"rootfs_data\"}\n",
@@ -130,7 +143,7 @@ int main(void)
 		return 1;
 
 	notify_fd = -1;
-	long long deadline = now_ms() + 5000;
+	long long deadline = now_ms() + 5000, first_dirty = -1;
 	bool initial = true;
 	for (;;) {
 		long long remaining = deadline - now_ms();
@@ -150,17 +163,33 @@ int main(void)
 				return 1;
 			stop = info.ssi_signo != SIGUSR1;
 		} else {
-			if (fds[1].revents && changed())
-				deadline = now_ms() + 1500;
+			if (fds[1].revents && changed()) {
+				long long now = now_ms();
+				if (first_dirty < 0)
+					first_dirty = now;
+				deadline = now + 1500;
+				if (deadline > first_dirty + 10000)
+					deadline = first_dirty + 10000;
+			}
 			if ((deadline < 0 || now_ms() < deadline) &&
 			    (!initial || access(SOURCE "/store", F_OK)))
 				continue;
 		}
 		initial = false;
-		int err = flush_state(volume);
+		first_dirty = -1;
+		int err = flush_state(volume, stop);
 		if (err)
 			perror("ponros-persist-d: sync");
 		if (stop) {
+			/* RouterOS writes the RAM disk marker after stopping us.
+			 * Firmware operations also stop us and need UBIFS mounted. */
+			if (!access("/ram/REBOOT", F_OK)) {
+				int marker = atomic_write(MOUNT "/ponros/rw/REBOOT", "", 0, 0600);
+				if (syncfs(volume) || marker) {
+					perror("ponros-persist-d: REBOOT");
+					err = -1;
+				}
+			}
 			unlink(PIDFILE);
 			return err ? 1 : 0;
 		}

@@ -24,6 +24,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 #define CHUNK_SIZE 4096
@@ -124,6 +125,32 @@ static int disk_identity(int disk)
 	return pwrite(disk, id, 4, 440) == 4 ? 0 : -1;
 }
 
+static void restore_clock(void)
+{
+	char buf[12];
+	int fd = open(STATE "/clock.epoch", O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
+		return;
+	ssize_t n = read(fd, buf, sizeof(buf));
+	close(fd);
+	/* Valid epochs are ten decimal digits, optionally followed by a newline. */
+	if (n != 10 && (n != 11 || buf[10] != '\n'))
+		return;
+	long long epoch = 0;
+	for (int i = 0; i < 10; i++) {
+		if (buf[i] < '0' || buf[i] > '9')
+			return;
+		epoch = epoch * 10 + buf[i] - '0';
+	}
+	struct timespec ts;
+	if (epoch < MIN_VALID_EPOCH || epoch >= 4102444800LL ||
+	    clock_gettime(CLOCK_REALTIME, &ts) || ts.tv_sec >= epoch)
+		return;
+	ts = (struct timespec){ .tv_sec = epoch };
+	if (!clock_settime(CLOCK_REALTIME, &ts))
+		kmsg("ros-preinit: restored clock from rootfs_data\n");
+}
+
 static bool prepare_state(int disk)
 {
 	for (int i = 0; !volume_present(); i++) {
@@ -138,6 +165,7 @@ static bool prepare_state(int disk)
 		kmsg("ros-preinit: UBIFS mount failed, using RAMBoot\n");
 		return false;
 	}
+	restore_clock();
 	if (ensure_dir(STATE) || ensure_dir(STATE "/rw") || disk_identity(disk)) {
 		kmsg("ros-preinit: persistent directory or disk identity failed, using RAMBoot\n");
 		umount(PERSIST);
@@ -191,6 +219,8 @@ static int hydrate(void)
 	if (atomic_write(buf, stub, sizeof(stub) - 1, 0755))
 		return -1;
 	if (existing && renameat2(AT_FDCWD, STAGING, AT_FDCWD, RAM "/rw", RENAME_EXCHANGE))
+		return -1;
+	if (existing && unlink(STATE "/rw/REBOOT") && errno != ENOENT)
 		return -1;
 	/* Only allow writeback after successful hydration. */
 	if (atomic_write(RAM "/ponros/persist-ready", "", 0, 0600))
