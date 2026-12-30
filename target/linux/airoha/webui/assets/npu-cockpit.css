@@ -2,11 +2,19 @@ body.npu-standalone {
   margin: 0;
 }
 #page.npu-open {
-  grid-template-areas: "tc tc" "cc cc";
+  grid-template-areas: "mc tc" "cc cc";
   grid-template-rows: auto minmax(0, 1fr);
   height: 100dvh;
 }
-#page.npu-open > :not(header):not(#npu-cockpit-root),
+@media (min-width: 992px) {
+  #page.npu-open {
+    grid-template-areas: "tc tc" "cc cc";
+  }
+  #page.npu-open > .sidenav {
+    display: none !important;
+  }
+}
+#page.npu-open > main,
 #npu-cockpit-root[hidden],
 #npu-cockpit-root [hidden] {
   display: none !important;

@@ -139,6 +139,30 @@ async function test(browser) {
     await check(hash, hash === "Quick_Set");
   }
   assert.deepEqual(await page.evaluate(() => routes.filter(h => /PON|Firmware|NPU/.test(h))), ["#PON"]);
+
+  // Verify mobile (<992px) keeps .sidenav/#Burger visible while desktop (>=992px) hides .sidenav.
+  const layout = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await layout.setContent(`
+    <div id="page" class="grid npu-open">
+      <header><div id="identity"></div></header>
+      <nav class="sidenav"><div class="burger"><button id="Burger">Menu</button></div></nav>
+      <main id="native-main">Native</main>
+      <div id="npu-cockpit-root">Custom</div>
+    </div>`);
+  await layout.addStyleTag({ path: path.join(__dirname, "../assets/npu-cockpit.css") });
+  assert.deepEqual(await layout.evaluate(() => ({
+    burger: getComputedStyle(document.querySelector(".sidenav")).display,
+    main: getComputedStyle(document.getElementById("native-main")).display,
+    areas: getComputedStyle(document.getElementById("page")).gridTemplateAreas,
+  })), { burger: "block", main: "none", areas: '"mc tc" "cc cc"' });
+  await layout.setViewportSize({ width: 1280, height: 800 });
+  assert.deepEqual(await layout.evaluate(() => ({
+    burger: getComputedStyle(document.querySelector(".sidenav")).display,
+    main: getComputedStyle(document.getElementById("native-main")).display,
+    areas: getComputedStyle(document.getElementById("page")).gridTemplateAreas,
+  })), { burger: "none", main: "none", areas: '"tc tc" "cc cc"' });
+  await layout.close();
+
   console.log("WebFig navigation passed");
 }
 
