@@ -1,6 +1,6 @@
 # PonROS
 
-PonROS 将 Linux 5.6.3、RouterOS 7.25.3 arm64 NPK、静态 Stage-1 引导与 WebFig 硬件卸载/PON/固件管理面板组装为 RAMBoot 与 UBI 持久化镜像。内核仓维护 ABI 兼容层、驱动和公共 DTSI；本仓库 `target/linux` 维护板级 DTS、配置片段、设备镜像配方与 WebUI。
+PonROS 将主线 Linux 7.4（默认分支 `ros/7.4-mainline`；旧版 5.6.3 保存在 `ros/5.6.3` 分支）、RouterOS 7.25.3 arm64 NPK、静态 Stage-1 引导与 WebFig 硬件卸载/PON/固件管理面板组装为 RAMBoot 与 UBI 持久化镜像。内核仓维护主线兼容层、驱动与板级 DTS；本仓库 `target/linux` 维护设备镜像配方、固件打包与 WebUI。
 
 | TARGET | PROFILE | 输出 |
 | --- | --- | --- |

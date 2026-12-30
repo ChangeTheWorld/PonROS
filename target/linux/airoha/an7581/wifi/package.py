@@ -33,7 +33,7 @@ def map_radios(helper):
 
 
 build, cache, packages, npu_firmware = map(Path, sys.argv[1:5])
-out = build / "wifi-7.4"
+out = build / "wifi"
 if out.exists():
     shutil.rmtree(out)
 

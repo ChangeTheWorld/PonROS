@@ -3,4 +3,4 @@ PON_DIR := $(BOARD_DIR)/pon
 WEBUI_DIR := $(BOARD_DIR)/webui
 SUBTARGETS := an7581 an7583
 KERNEL_GIT_URL := https://github.com/Enceka/kernel-an758x.git
-KERNEL_GIT_REV := 9d717367653e073aed07da3f919185c5869e5158
+KERNEL_GIT_REV := 17e2b4e090ddd6b16715fd8ab827cdcaa96e8fa1

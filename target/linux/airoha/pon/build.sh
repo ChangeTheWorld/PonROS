@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 base=$(cd "$(dirname "$0")" && pwd)
-out=$1/pon-7.4
+out=$1/pon
 feed=/workdir/firmware-wifi-offload-fixes-8617390b64
 for host in "$feed"/staging_dir/target-*/host/bin; do
     PATH="$PATH:$host"

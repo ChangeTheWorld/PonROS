@@ -27,7 +27,7 @@ wifi: audit
 	PYTHONPATH=scripts python3 "$(WIFI_DIR)/package.py" "$(BUILD_DIR)" "$(WIFI_CACHE)" "$(WIFI_NPK_DIR)" "$(NPU_FIRMWARE_DIR)" $(WIFI_EXTRA_FIRMWARE)
 
 initramfs.cpio.xz: wifi
-initramfs.cpio.xz: export WIFI_PAYLOAD := $(BUILD_DIR)/wifi-7.4
+initramfs.cpio.xz: export WIFI_PAYLOAD := $(BUILD_DIR)/wifi
 endif
 ifneq ($(PON_DIR),)
 .PHONY: pon
@@ -35,7 +35,7 @@ pon: audit
 	bash "$(PON_DIR)/build.sh" "$(BUILD_DIR)"
 
 initramfs.cpio.xz: pon
-initramfs.cpio.xz: export PON_PAYLOAD := $(BUILD_DIR)/pon-7.4
+initramfs.cpio.xz: export PON_PAYLOAD := $(BUILD_DIR)/pon
 endif
 
 ifneq ($(WEBUI_DIR),)
@@ -62,7 +62,7 @@ endif
 PONROS_BUILD_TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 ROS_WIFI_DEFCONF ?= $(if $(WIFI_DIR),ros/files/defconf-wifi.rsc)
 export PONROS_BUILD_TAG PROFILE TARGET ROS_VERSION
-initramfs.cpio.xz: export ROS_SERVICE_DIR := $(OBJ)/net/netfilter/ros74
+initramfs.cpio.xz: export ROS_SERVICE_DIR := $(OBJ)/net/netfilter/ros
 initramfs.cpio.xz: audit $(ROS_DEFCONF) $(ROS_WIFI_DEFCONF)
 	$(MAKE) -C stage1 OUT="$(BUILD_DIR)"
 	{ \

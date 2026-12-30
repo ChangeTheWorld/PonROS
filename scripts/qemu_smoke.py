@@ -20,7 +20,7 @@ CHECK_ADDRESS = '/ip/address/print detail where interface=ether1'
 PING = '/ping 10.0.2.2 count=3'
 DIAGNOSTICS = (
     '/system/shell cmd="dmesg; lsmod; uname -a; df -h; '
-    'zcat /proc/config.gz | grep -E \'^CONFIG_(ROUTEROS_74_COMPAT|VIRTIO_NET)=y\'; '
+    'zcat /proc/config.gz | grep -E \'^CONFIG_(ROUTEROS_COMPAT|VIRTIO_NET)=y\'; '
     'echo taint; cat /proc/sys/kernel/tainted"'
 )
 COMMANDS = (
@@ -65,7 +65,7 @@ def check_output(command, screen, allow_trial):
         print('RouterOS permanent license', flush=True)
     elif command == DIAGNOSTICS:
         if re.search(rb'(?m)^Linux \S+ 7\.4\.\d+', screen):
-            for option in (b'ROUTEROS_74_COMPAT', b'VIRTIO_NET'):
+            for option in (b'ROUTEROS_COMPAT', b'VIRTIO_NET'):
                 if not re.search(rb'(?m)^CONFIG_' + option + rb'=y\r*$', screen):
                     return 'missing built-in ' + option.decode()
             if not re.search(rb'(?m)^taint\s+0\r*$', screen):
