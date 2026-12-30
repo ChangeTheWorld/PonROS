@@ -24,7 +24,6 @@ jobs:
         if: matrix.profile == 'fiberhome_hg5585f-ct'
         working-directory: dl
         run: |
-          curl -fL --retry 3 -O https://cdn.kernel.org/pub/linux/kernel/projects/backports/stable/v6.1.110/backports-6.1.110-1.tar.xz
           curl -fL --retry 3 -O https://download.mikrotik.com/routeros/7.25.3/all_packages-arm-7.25.3.zip
           echo '80b394a8692027851c070c6d5fea0d43b0156a64165cf2ebde40dd20f606088a  all_packages-arm-7.25.3.zip' | sha256sum -c -
           unzip -j all_packages-arm64-7.25.3.zip wifi-qcom-be-7.25.3-arm64.npk

@@ -10,6 +10,13 @@ endif
 
 .PHONY: prepare kernel
 prepare: prereq
+ifeq ($(KERNEL_SRC),)
+	mkdir -p "$(LINUX)"
+	git init -q "$(LINUX)"
+	git -C "$(LINUX)" cat-file -e "$(KERNEL_GIT_REV)^{commit}" 2>/dev/null || \
+		git -C "$(LINUX)" fetch --depth 1 "$(KERNEL_GIT_URL)" "$(KERNEL_GIT_REV)"
+	git -C "$(LINUX)" checkout -q --detach "$(KERNEL_GIT_REV)"
+endif
 	test -f "$(LINUX)/arch/arm64/configs/qemu_ros_defconfig"
 	mkdir -p "$(OBJ)" "$(OUT)"
 	$(KMAKE) qemu_ros_defconfig
