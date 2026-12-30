@@ -63,20 +63,26 @@ static int changed(void)
 	ssize_t len = read(notify_fd, buf, sizeof(buf));
 	if (len <= 0)
 		return -1;
+	int state = 0;
 	for (char *p = buf; p < buf + len; ) {
 		struct inotify_event *event = (void *)p;
 		p += sizeof(*event) + event->len;
-		if (event->mask & (IN_Q_OVERFLOW | IN_IGNORED))
-			return 1;
+		if (event->mask & (IN_Q_OVERFLOW | IN_IGNORED)) {
+			state = 1;
+			continue;
+		}
 		if (event->len && excluded(event->name, event->wd == disk_watch))
 			continue;
 		if (event->wd == root_watch && (event->mask & IN_ISDIR) && event->len &&
 		    strcmp(event->name, "store") && strcmp(event->name, "disk") &&
 		    strcmp(event->name, "cm") && strcmp(event->name, "pckg"))
 			continue;
-		return 1;
+		if (event->wd == root_watch && event->len && !strcmp(event->name, "REBOOT") &&
+		    (event->mask & (IN_CREATE | IN_CLOSE_WRITE | IN_MOVED_TO)))
+			return 2;
+		state = 1;
 	}
-	return 0;
+	return state;
 }
 
 static int flush_state(int volume, bool force_clock)
@@ -156,14 +162,17 @@ int main(void)
 				continue;
 			return 1;
 		}
-		bool stop = false;
+		bool stop = false, urgent = false;
 		if (fds[0].revents) {
 			struct signalfd_siginfo info;
 			if (read(signals, &info, sizeof(info)) != sizeof(info))
 				return 1;
 			stop = info.ssi_signo != SIGUSR1;
 		} else {
-			if (fds[1].revents && changed()) {
+			int ev = fds[1].revents ? changed() : 0;
+			if (ev == 2) {
+				urgent = true;
+			} else if (ev) {
 				long long now = now_ms();
 				if (first_dirty < 0)
 					first_dirty = now;
@@ -171,13 +180,13 @@ int main(void)
 				if (deadline > first_dirty + 10000)
 					deadline = first_dirty + 10000;
 			}
-			if ((deadline < 0 || now_ms() < deadline) &&
+			if (!urgent && (deadline < 0 || now_ms() < deadline) &&
 			    (!initial || access(SOURCE "/store", F_OK)))
 				continue;
 		}
 		initial = false;
 		first_dirty = -1;
-		int err = flush_state(volume, stop);
+		int err = flush_state(volume, stop || urgent);
 		if (err)
 			perror("ponros-persist-d: sync");
 		if (stop) {
