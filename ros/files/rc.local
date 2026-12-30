@@ -15,6 +15,18 @@ if [ ! -d /sys/firmware/efi ] && [ -b /dev/ram0 ] && [ -x /nova/bin/keyman ] && 
                 dd of=/dev/ram0 bs=1 seek=16 conv=notrunc 2>/dev/null || :
             ;;
     esac
+    case "$(/nova/bin/keyman --level 2>/dev/null || :)" in
+        *6)
+            set -- $(od -An -tu2 -N 12 /dev/ram0 2>/dev/null || :)
+            if [ "$#" -eq 6 ] && [ $(( (($1 + $2 + $3 + $4 + $5) & 65535) ^ 65535 )) -eq "$6" ]; then
+                key="$(/nova/bin/keyman --dump-key 2>/dev/null || :)"
+                if [ -n "$key" ]; then
+                    dd if=/dev/zero of=/dev/ram0 bs=1 seek=16 count=64 conv=notrunc 2>/dev/null || :
+                    printf '%s\n' "$key" | /nova/bin/keyman --key >/dev/null 2>&1 || :
+                fi
+            fi
+            ;;
+    esac
 fi
 if grep -Eq '(^| )ponros\.persist=1( |$)' /proc/cmdline && [ -f "$base/persist-ready" ]; then
     setsid "$base/bin/ponros-persist-d" </dev/null >/ram/ponros-persist-d.log 2>&1 &
