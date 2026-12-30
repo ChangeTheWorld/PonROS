@@ -18,7 +18,11 @@ ETHERNET = '/interface/ethernet/print'
 ADDRESS = '/ip/address/add address=10.0.2.15/24 interface=ether1'
 CHECK_ADDRESS = '/ip/address/print detail where interface=ether1'
 PING = '/ping 10.0.2.2 count=3'
-DIAGNOSTICS = '/system/shell cmd="dmesg; lsmod; uname -a; df -h"'
+DIAGNOSTICS = (
+    '/system/shell cmd="dmesg; lsmod; uname -a; df -h; '
+    'zcat /proc/config.gz | grep -E \'^CONFIG_(ROUTEROS_74_COMPAT|VIRTIO_NET)=y\'; '
+    'echo taint; cat /proc/sys/kernel/tainted"'
+)
 COMMANDS = (
     '/system/identity/set name=MikroTik',
     '/quit',
@@ -60,9 +64,17 @@ def check_output(command, screen, allow_trial):
             return 'permanent RouterOS license required'
         print('RouterOS permanent license', flush=True)
     elif command == DIAGNOSTICS:
-        for module in (b'packet_hook', b'switch', b'virtio_net'):
-            if not re.search(rb'(?m)^' + module + rb'\s+\d+\s+\d+', screen):
-                return 'missing module ' + module.decode()
+        if re.search(rb'(?m)^Linux \S+ 7\.4\.\d+', screen):
+            for option in (b'ROUTEROS_74_COMPAT', b'VIRTIO_NET'):
+                if not re.search(rb'(?m)^CONFIG_' + option + rb'=y\r*$', screen):
+                    return 'missing built-in ' + option.decode()
+            if not re.search(rb'(?m)^taint\s+0\r*$', screen):
+                return 'missing or nonzero kernel taint'
+            print('Linux 7.4 built-ins verified, taint=0', flush=True)
+        else:
+            for module in (b'packet_hook', b'switch', b'virtio_net'):
+                if not re.search(rb'(?m)^' + module + rb'\s+\d+\s+\d+', screen):
+                    return 'missing module ' + module.decode()
         if b'Linux ' not in screen or b'Filesystem' not in screen:
             return 'missing uname or df output'
         if not re.search(rb'\[\s*\d+\.\d+\]', screen):
