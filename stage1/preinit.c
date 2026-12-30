@@ -151,6 +151,29 @@ static void restore_clock(void)
 		kmsg("ros-preinit: restored clock from rootfs_data\n");
 }
 
+static void restore_mbr(int disk)
+{
+	uint8_t mbr[MBR_LICENSE_BYTES];
+	struct stat st;
+	int fd = open(STATE "/disk_mbr.bin", O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
+		return;
+	bool valid = !fstat(fd, &st) && S_ISREG(st.st_mode) &&
+		st.st_size == MBR_LICENSE_BYTES &&
+		read(fd, mbr, sizeof(mbr)) == MBR_LICENSE_BYTES;
+	close(fd);
+	if (!valid)
+		return;
+	bool has_license = false;
+	for (size_t i = 0; i < MBR_LICENSE_KEY_END; i++)
+		if (mbr[i]) {
+			has_license = true;
+			break;
+		}
+	if (has_license && pwrite(disk, mbr, sizeof(mbr), 0) == sizeof(mbr))
+		kmsg("ros-preinit: restored license sector from rootfs_data\n");
+}
+
 static bool prepare_state(int disk)
 {
 	for (int i = 0; !volume_present(); i++) {
@@ -171,6 +194,7 @@ static bool prepare_state(int disk)
 		umount(PERSIST);
 		return false;
 	}
+	restore_mbr(disk);
 	return true;
 }
 

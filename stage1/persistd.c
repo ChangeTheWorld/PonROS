@@ -5,6 +5,7 @@
 #include <mntent.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
@@ -19,6 +20,8 @@
 #define SOURCE "/flash/rw"
 #define PIDFILE "/ram/ponros-persist-d.pid"
 #define CLOCK_FILE MOUNT "/ponros/clock.epoch"
+#define MBR_FILE MOUNT "/ponros/disk_mbr.bin"
+#define RAM_DISK "/dev/ram0"
 #define EVENTS (IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE | IN_ATTRIB)
 
 static int notify_fd, disk_watch, root_watch;
@@ -85,10 +88,51 @@ static int changed(void)
 	return state;
 }
 
+static bool mbr_has_license(const uint8_t mbr[MBR_LICENSE_BYTES])
+{
+	for (size_t i = 0; i < MBR_LICENSE_KEY_END; i++)
+		if (mbr[i])
+			return true;
+	return false;
+}
+
+static int stage_mbr(uint8_t out[MBR_LICENSE_BYTES], bool *staged,
+		     const uint8_t last[MBR_LICENSE_BYTES], bool has_last)
+{
+	*staged = false;
+	int fd = open(RAM_DISK, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
+		return 0;
+	ssize_t n = pread(fd, out, MBR_LICENSE_BYTES, 0);
+	close(fd);
+	if (n != MBR_LICENSE_BYTES || !mbr_has_license(out))
+		return 0;
+	if (has_last && !memcmp(out, last, MBR_LICENSE_BYTES))
+		return 0;
+	if (!has_last) {
+		uint8_t saved[MBR_LICENSE_BYTES];
+		int prev = open(MBR_FILE, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+		if (prev >= 0) {
+			ssize_t sn = read(prev, saved, sizeof(saved));
+			close(prev);
+			if (sn == MBR_LICENSE_BYTES && !memcmp(out, saved, MBR_LICENSE_BYTES)) {
+				*staged = true;
+				return 0;
+			}
+		}
+	}
+	if (atomic_write(MBR_FILE, out, MBR_LICENSE_BYTES, 0600))
+		return -1;
+	*staged = true;
+	return 0;
+}
+
 static int flush_state(int volume, bool force_clock)
 {
 	static unsigned count;
 	static time_t last_saved_clock;
+	static uint8_t last_mbr[MBR_LICENSE_BYTES];
+	static bool has_last_mbr;
 	char status[256];
 	/* Watch each directory before reading it, including newly moved trees. */
 	int next = inotify_init1(IN_CLOEXEC);
@@ -99,6 +143,10 @@ static int flush_state(int volume, bool force_clock)
 	notify_fd = next;
 	disk_watch = root_watch = -1;
 	int files = copy_tree(SOURCE, MOUNT "/ponros/rw", watch_dir);
+	uint8_t mbr[MBR_LICENSE_BYTES];
+	bool mbr_staged = false;
+	if (stage_mbr(mbr, &mbr_staged, last_mbr, has_last_mbr))
+		files = -1;
 	time_t now = time(NULL);
 	bool save_clock = now >= MIN_VALID_EPOCH &&
 		(force_clock || !last_saved_clock || now - last_saved_clock >= 300);
@@ -110,6 +158,10 @@ static int flush_state(int volume, bool force_clock)
 	}
 	if (syncfs(volume) || files < 0)
 		return -1;
+	if (mbr_staged) {
+		memcpy(last_mbr, mbr, sizeof(last_mbr));
+		has_last_mbr = true;
+	}
 	if (save_clock)
 		last_saved_clock = now;
 	int len = snprintf(status, sizeof(status),

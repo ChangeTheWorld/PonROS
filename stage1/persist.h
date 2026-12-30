@@ -4,6 +4,8 @@
 #include <sys/types.h>
 
 #define MIN_VALID_EPOCH 1767225600LL
+#define MBR_LICENSE_BYTES 440
+#define MBR_LICENSE_KEY_END 336
 #define VOLUME "ubi0:rootfs_data"
 #define DIR_FLAGS (O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
 
