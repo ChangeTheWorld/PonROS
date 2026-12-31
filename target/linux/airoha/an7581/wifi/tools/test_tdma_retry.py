@@ -16,6 +16,7 @@ from .tdma_retry import ABI, GENERATIONS, MAGIC, build, candidate, COUNTERS, END
 
 BASE = 0x84000000
 STACK = 0x8401c000
+HISTORY = 0x3a000
 RETURN = BASE + 0x1000
 STATS = 0x44000000 + COUNTERS
 ARGS = (UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_A3)
@@ -34,7 +35,7 @@ class EnqueueTest(unittest.TestCase):
         machine = self.machine = Uc(UC_ARCH_RISCV, UC_MODE_RISCV32)
         machine.mem_map(BASE, END)
         machine.mem_write(BASE + TRAMPOLINE_OFFSET, self.image[TRAMPOLINE_OFFSET:])
-        machine.mem_map(0x4403f000, 4096)
+        machine.mem_map(0x44000000 + HISTORY, END - HISTORY)
         machine.mem_write(STATS, struct.pack('<II', 2, 10000))
         self.generation(3, 2)
         self.generation(67, 2)
@@ -96,6 +97,7 @@ class EnqueueTest(unittest.TestCase):
 
     def test_image(self):
         self.assertEqual(len(self.image), END)
+        self.assertEqual(self.image[HISTORY:TRAMPOLINE_OFFSET], bytes(512 * 40))
         self.assertEqual(struct.unpack('<II', self.image[COUNTERS:COUNTERS + 8]), (2, 0xffffffff))
         self.assertEqual(self.image[COUNTERS + 8:ABI], bytes(ABI - (COUNTERS + 8)))
         self.assertEqual(self.image[ABI:GENERATIONS], struct.pack('<I', MAGIC))
@@ -231,14 +233,22 @@ class EnqueueTest(unittest.TestCase):
         for fmt in (3, 2, 2, 1):
             self.packet(30, fmt, drop=True)
 
+    def test_history_ba_window(self):
+        # SN 0, 56 and 112 used to collide in the same two-way set.
+        for sn in range(256):
+            self.packet(sn + 1, tid=5, sn=sn, pn=sn + 1, retry=False)
+        self.packet(257, tid=5, sn=0, pn=1, drop=True)
+
     def test_history_collision(self):
-        self.packet(10, sn=908, retry=False)
-        self.packet(11, sn=964, retry=False)
-        self.packet(12, sn=908, drop=True)
-        self.packet(13, sn=964, drop=True)
-        self.packet(14, sn=1020, retry=False)
-        self.packet(15, sn=964, drop=True)
-        self.packet(16, sn=908)
+        # Station 3 maps all three SNs to set 255 for TID 0.
+        self.packet(9, sn=252, retry=False)
+        self.packet(10, sn=508, retry=False)
+        self.packet(11, sn=252, tid=1, retry=False)  # Set 254, both ways of 255 survive.
+        self.packet(12, sn=252, drop=True)
+        self.packet(13, sn=508, drop=True)
+        self.packet(14, sn=764, retry=False)
+        self.packet(15, sn=508, drop=True)
+        self.packet(16, sn=252)
 
     def test_station_generation(self):
         self.packet(1, retry=False)

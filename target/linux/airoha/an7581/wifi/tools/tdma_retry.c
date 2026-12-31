@@ -3,7 +3,8 @@
 #define RX_SLOTS 3000u
 #define SLOT_BYTES 2048u
 #define FRAME_OFFSET 74u
-#define HISTORY_SIZE 56u
+#define HISTORY_BASE 0x4403a000u
+#define HISTORY_SIZE 512u
 #define STA_MAX 150u
 #define GENERATIONS ((volatile const uint16_t *)0x4403f540)
 #define SUBFRAMES 6u
@@ -21,7 +22,10 @@ struct reception {
 	uint32_t signature[SUBFRAMES];
 };
 
-_Static_assert(sizeof(struct reception) * HISTORY_SIZE <= 0x900, "history exceeds reservation");
+/* Leave 8 KiB above the highest stack top (0x84038000). */
+_Static_assert(HISTORY_BASE >= 0x44038000u + 0x2000u, "history starts below reservation");
+_Static_assert(HISTORY_BASE + sizeof(struct reception) * HISTORY_SIZE <= 0x4403f000u,
+	       "history overlaps trampoline");
 _Static_assert((STA_MAX + 1) * 2 <= 0x1c0, "generation table exceeds reservation");
 
 struct decision {
@@ -65,6 +69,7 @@ static inline struct decision inspect_rx(struct reception *history,
 		return pass;
 
 	high |= (seq & 0xfff0) | (seq >> 16);
+	/* Only the low eight SN bits select a set. Fold TID in explicitly. */
 	pair = &history[2 * (((seq >> 4) ^ station ^ (seq >> 16) ^ ring) % (HISTORY_SIZE / 2))];
 	for (entry = pair; entry < pair + 2; entry++)
 		if (entry->pn_low == low && entry->pn_high_seq_tid == high &&
@@ -157,7 +162,7 @@ _Static_assert(sizeof(struct counters) <= 0x3c, "counters overlap TRY1 tag");
 int retry_enqueue(unsigned id, unsigned length, unsigned addr, unsigned ring)
 {
 	volatile struct counters *stats = (volatile struct counters *)0x4403f500;
-	struct reception *history = (struct reception *)0x4403f700;
+	struct reception *history = (struct reception *)HISTORY_BASE;
 	unsigned base = 0x94000000u + id * SLOT_BYTES;
 	volatile const uint32_t *rx = (volatile const uint32_t *)(base - 0x40000000u);
 	unsigned mode = stats->mode;
