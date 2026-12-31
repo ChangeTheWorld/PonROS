@@ -1,4 +1,4 @@
 BOARD := armsr
 SUBTARGETS := generic
 KERNEL_GIT_URL := https://github.com/Enceka/kernel-an758x.git
-KERNEL_GIT_REV := e8b8fa729ea1d63de2bd92444c6f16145386bb85
+KERNEL_GIT_REV := f0d766ed7a4d73ba70dff5b51d0be90a698e6f5b
