@@ -8,7 +8,7 @@
 #define STA_MAX 150u
 #define GENERATIONS ((volatile const uint16_t *)0x4403f540)
 #define SUBFRAMES 6u
-#define RETRY_LIMIT 100000u
+#define RETRY_LIMIT (512u * 1024u) /* 512 TU in microseconds */
 #define RETRY_BIT 0x0800u
 #define POWER_MGMT_BIT 0x1000u
 

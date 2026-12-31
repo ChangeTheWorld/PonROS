@@ -151,6 +151,17 @@ class EnqueueTest(unittest.TestCase):
             self.packet(13, ring=ring, length=90, changes={**echo, 23: 0x00201234})
             self.packet(14, ring=ring, length=90, changes={**echo, 23: 0x00201234})
 
+    def test_delayed_icmp_retries(self):
+        arrival = 1_000_000
+        echoes = []
+        for seq, delay in enumerate((445_000, 336_000, 223_000), start=1):
+            echo = dict(ring=1, length=293, tid=5, sn=900 + seq, pn=1000 + seq,
+                        changes={1: 0x90047803, 24: 0x0140, 27: 8, 28: (seq << 24) | 0xabcd})
+            self.packet(arrival - delay, retry=False, **echo)
+            echoes.append(echo)
+        for echo in echoes:
+            self.packet(arrival, drop=True, **echo)
+
     def test_guards(self):
         for slot in (0, 2999, 3000, 65535):
             for length in (0, 1, 41, 1975, 2047, 2048):
@@ -325,11 +336,18 @@ class EnqueueTest(unittest.TestCase):
         self.packet(13, offset=78, changes={0: 0x1000016f})
         self.packet(14, pool=0x54000000, drop=True)
 
+    def test_retry_window(self):
+        start = 0xfffffff0
+        for sn, delta in enumerate((524_287, 524_288, 524_289)):
+            with self.subTest(delta=delta):
+                self.packet(start, sn=sn, retry=False)
+                self.packet((start + delta) & 0xffffffff, sn=sn, drop=delta == 524_287)
+
     def test_clock_and_identity(self):
         self.packet(0xfffffff0, retry=False)
         self.packet(2, drop=True)
         self.packet(2)
-        self.packet(100002)
+        self.packet(100002, drop=True)
         self.packet(100001)
         self.packet(100003, retry=False)
         self.packet(100004, station=67)

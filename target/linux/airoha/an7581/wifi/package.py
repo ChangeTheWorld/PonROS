@@ -91,7 +91,7 @@ guarded = tdma_length_guard.guard(rv32.read_bytes())
 ordered = pipeline_order.fix_order(guarded)
 locked = tdma_enqueue_lock.serialize_enqueue(ordered)
 patched = tdma_retry.candidate(locked, tdma_retry.build())
-expected = "220e670b06917889a1a100b225ef7f1610f0afaaf395d7307dbfc6503f5af909"
+expected = "e361c15231480af20999eef6ec8e31e8bb13231c84406d993a52908675ea5d5a"
 if len(patched) > 0x40000 or hashlib.sha256(patched).hexdigest() != expected:
     sys.exit("Unexpected patched MT7916 NPU firmware size or checksum")
 (airoha / rv32.name).write_bytes(patched)
