@@ -1,6 +1,7 @@
-PPE_ARGS := ros_ppe=1 nf_conntrack.acct=1 mt7915e.wed_enable=1 mt7915e.npu_enable=1 ros_ppe_l2=1
 FIT_DIR := $(BUILD_DIR)/fit
-UBI_NODE ?= /soc/nand-controller@1fa11000/nand@0/partitions/partition@20000
+BOOTARGS_PROPERTIES ?= bootargs
+ramboot.itb: private FIT_PERSIST := 0
+sysupgrade.itb: private FIT_PERSIST := 1
 
 .PHONY: ramboot.itb sysupgrade.itb
 ramboot.itb sysupgrade.itb: initramfs.cpio.xz kernel.bin
@@ -8,9 +9,11 @@ ramboot.itb sysupgrade.itb: initramfs.cpio.xz kernel.bin
 	cd "$(FIT_DIR)/$(@:%.itb=%)" && { \
 		xz --format=lzma -6 -c "$(PRODUCT)-kernel.bin" > Image.lzma; \
 		cp "$(DTB)" board.dtb; \
-		args=$$(fdtget board.dtb /chosen bootargs); \
-		fdtput -t s board.dtb /chosen bootargs "$$args ponros.persist=$(if $(filter sysupgrade.itb,$@),1,0) $(PPE_ARGS)"; \
-		if [[ "$@" == ramboot.itb ]]; then fdtput board.dtb "$(UBI_NODE)" read-only; fi; \
+		args="$$(fdtget board.dtb /chosen bootargs) $(strip ponros.persist=$(FIT_PERSIST) $(FIT_BOOTARGS))"; \
+		for property in $(BOOTARGS_PROPERTIES); do fdtput -t s board.dtb /chosen "$$property" "$$args"; done; \
+		if [[ "$@" == ramboot.itb ]]; then \
+			for node in $(RAMBOOT_RO_NODES); do fdtput board.dtb "$$node" read-only; done; \
+		fi; \
 		python3 "$(CURDIR)/scripts/check_dtb.py" board.dtb --mode "$(@:%.itb=%)" --board "$(firstword $(DEVICE_SUPPORTED_DEVICES))"; \
 		cp "$(PRODUCT)-initramfs.cpio.xz" initrd.cpio.xz; \
 		sed -e 's/@MODE@/$(@:%.itb=%)/g' -e 's/@PROFILE@/$(PROFILE)/g' -e 's/@LOADADDR@/$(KERNEL_LOADADDR)/g' \
@@ -22,7 +25,7 @@ ramboot.itb sysupgrade.itb: initramfs.cpio.xz kernel.bin
 				--compat-message "Install PonROS without keeping PonWrt settings (sysupgrade -n)." \
 				--dist PonROS --version "$(ROS_VERSION)" --target "$(TARGET)"; \
 		fi; \
-		python3 "$(CURDIR)/scripts/check_fit.py" . "$(PRODUCT)-kernel.bin" "$@"; \
+		python3 "$(CURDIR)/scripts/check_fit.py" . "$(PRODUCT)-kernel.bin" "$@" --platform "$(SUBTARGET)"; \
 		mkimage -l "$@"; \
 		cp "$@" "$(PRODUCT)-$@"; \
 	}

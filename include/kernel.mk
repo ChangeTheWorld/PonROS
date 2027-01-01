@@ -1,12 +1,7 @@
 DTB := $(OBJ)/arch/arm64/boot/dts/$(BOARD)/$(DEVICE_DTS).dtb
 KERNEL := $(OBJ)/arch/arm64/boot/Image
 KMAKE = $(MAKE) -C "$(LINUX)" O="$(OBJ)" ARCH=arm64 LOCALVERSION= CROSS_COMPILE=$(CROSS_COMPILE)
-BUILTINS := ROUTEROS_COMPAT PPP PPPOE WIREGUARD
-ifneq ($(DEVICE_DTS),)
-BUILTINS += $(AN7581_BUILTINS) NET_AIROHA NET_AIROHA_NPU NET_AIROHA_SOC_WED NET_AIROHA_FLOW_STATS \
-            ROS_FLOW_OFFLOAD MT7915E AIROHA_XPON AIROHA_EN7572 AIROHA_PAGED_BOSA \
-            MTD_UBI MTD_UBI_NVMEM UBIFS_FS MTD_SPI_NAND MTD_NAND_MTK
-endif
+BUILTINS := ROUTEROS_COMPAT PPP PPPOE WIREGUARD $(PLATFORM_BUILTINS)
 
 .PHONY: prepare kernel
 prepare: prereq
@@ -21,9 +16,10 @@ endif
 	mkdir -p "$(OBJ)" "$(OUT)"
 	$(KMAKE) qemu_ros_defconfig
 ifneq ($(DEVICE_DTS),)
-	$(KMAKE) an7581_ros.config
-	grep -Fx 'CONFIG_BLK_DEV_RAM_SIZE=98304' "$(OBJ)/.config"
-	grep -Fx '# CONFIG_CFG80211_REQUIRE_SIGNED_REGDB is not set' "$(OBJ)/.config"
+	$(KMAKE) $(SUBTARGET)_ros.config
+	grep -Fx "CONFIG_BLK_DEV_RAM_SIZE=$$(($(ROS_DISK_MB) * 1024))" "$(OBJ)/.config"
+	grep -Fx 'CONFIG_EXTRA_FIRMWARE=""' "$(OBJ)/.config"
+	for item in $(PLATFORM_DISABLED); do grep -Fx "# CONFIG_$$item is not set" "$(OBJ)/.config"; done
 endif
 	for item in $(BUILTINS); do grep -Fx "CONFIG_$$item=y" "$(OBJ)/.config"; done
 
