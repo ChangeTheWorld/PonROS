@@ -25,13 +25,13 @@ PonROS pairs a **mainline Linux 7.4** kernel with **MikroTik RouterOS 7.25.3 (AR
 
 ## Supported Devices
 
-| Target | Profile | Hardware | Outputs |
-| --- | --- | --- | --- |
-| `airoha/an7581` | `fiberhome_hg5585f-ct` | HG5585F-CT — GPY211 2.5G + 3×GE + MT7916 Wi-Fi 6 + PON (PNAND) | `ramboot.itb`, `sysupgrade.itb` |
-| `airoha/an7581` | `fiberhome_hg5585f-cu` | HG5585F-CU — 4×GE + MT7916 Wi-Fi 6 + PON (PNAND) | `ramboot.itb`, `sysupgrade.itb` |
-| `airoha/an7581` | `h3c_hm2004-du` | HM2004-DU — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON (SPI-NAND) | `ramboot.itb`, `sysupgrade.itb` |
-| `airoha/an7581` | `znxt_zn515xg-d` | ZN515XG-D — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON (SPI-NAND) | `ramboot.itb`, `sysupgrade.itb` |
-| `armsr/generic` | `qemu_virt` | QEMU ARM64 virt (PCI & MMIO smoke test) | `kernel.bin`, `initramfs.cpio.xz` |
+| Target | Profile | Hardware | Status | Outputs |
+| --- | --- | --- | --- | --- |
+| `airoha/an7581` | `fiberhome_hg5585f-ct` | HG5585F-CT — GPY211 2.5G + 3×GE + MT7916 Wi-Fi 6 + PON (PNAND) | Tested | `ramboot.itb`, `sysupgrade.itb` |
+| `airoha/an7581` | `fiberhome_hg5585f-cu` | HG5585F-CU — 4×GE + MT7916 Wi-Fi 6 + PON (PNAND) | Untested | `ramboot.itb`, `sysupgrade.itb` |
+| `airoha/an7581` | `h3c_hm2004-du` | HM2004-DU — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON (SPI-NAND) | Tested | `ramboot.itb`, `sysupgrade.itb` |
+| `airoha/an7581` | `znxt_zn515xg-d` | ZN515XG-D — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON (SPI-NAND) | Untested | `ramboot.itb`, `sysupgrade.itb` |
+| `armsr/generic` | `qemu_virt` | QEMU ARM64 virt (PCI & MMIO smoke test) | Tested (CI) | `kernel.bin`, `initramfs.cpio.xz` |
 
 For day-to-day configuration (PON/PPPoE/VLAN, IPv6 & PPE offload, NAT1/Full-Cone, Wi-Fi peer offload), see [PonROS Configuration Manual (Chinese)](docs/manual/README.md).
 

@@ -25,13 +25,13 @@ PonROS 将 **主线 Linux 7.4 内核** 与 **MikroTik RouterOS 7.25.3 (ARM64)** 
 
 ## 支持机型
 
-| TARGET | PROFILE | 硬件规格 | 产物 |
-| --- | --- | --- | --- |
-| `airoha/an7581` | `fiberhome_hg5585f-ct` | HG5585F-CT — GPY211 2.5G + 3×GE + MT7916 Wi-Fi 6 + PON（PNAND） | `ramboot.itb`, `sysupgrade.itb` |
-| `airoha/an7581` | `fiberhome_hg5585f-cu` | HG5585F-CU — 4×GE + MT7916 Wi-Fi 6 + PON（PNAND） | `ramboot.itb`, `sysupgrade.itb` |
-| `airoha/an7581` | `h3c_hm2004-du` | HM2004-DU — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON（SPI-NAND） | `ramboot.itb`, `sysupgrade.itb` |
-| `airoha/an7581` | `znxt_zn515xg-d` | ZN515XG-D — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON（SPI-NAND） | `ramboot.itb`, `sysupgrade.itb` |
-| `armsr/generic` | `qemu_virt` | QEMU ARM64 virt（PCI 与 MMIO 冒烟验证） | `kernel.bin`, `initramfs.cpio.xz` |
+| TARGET | PROFILE | 硬件规格 | 状态 | 产物 |
+| --- | --- | --- | --- | --- |
+| `airoha/an7581` | `fiberhome_hg5585f-ct` | HG5585F-CT — GPY211 2.5G + 3×GE + MT7916 Wi-Fi 6 + PON（PNAND） | 已测试 | `ramboot.itb`, `sysupgrade.itb` |
+| `airoha/an7581` | `fiberhome_hg5585f-cu` | HG5585F-CU — 4×GE + MT7916 Wi-Fi 6 + PON（PNAND） | 未经测试 | `ramboot.itb`, `sysupgrade.itb` |
+| `airoha/an7581` | `h3c_hm2004-du` | HM2004-DU — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON（SPI-NAND） | 已测试 | `ramboot.itb`, `sysupgrade.itb` |
+| `airoha/an7581` | `znxt_zn515xg-d` | ZN515XG-D — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON（SPI-NAND） | 未经测试 | `ramboot.itb`, `sysupgrade.itb` |
+| `armsr/generic` | `qemu_virt` | QEMU ARM64 virt（PCI 与 MMIO 冒烟验证） | 已测试（CI） | `kernel.bin`, `initramfs.cpio.xz` |
 
 日常配置指南（PON 拨号与 VLAN、IPv6 与 PPE 硬件卸载、NAT1 / Full-Cone、纯无线硬件卸载）见 [PonROS 实用配置手册](docs/manual/README.md)。
 
