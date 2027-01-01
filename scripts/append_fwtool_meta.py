@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append OpenWrt fwimage_header, JSON and fwimage_trailer to a FIT."""
+"""Append OpenWrt fwimage_header, JSON and fwimage_trailer to a firmware image."""
 import argparse
 import json
 from pathlib import Path
@@ -17,7 +17,7 @@ def devices(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('fit', type=Path)
+    parser.add_argument('image', type=Path)
     parser.add_argument('--board', required=True)
     parser.add_argument('--supported-devices', required=True, type=devices)
     parser.add_argument('--compat-version', default='1.1')
@@ -37,7 +37,7 @@ def main():
     payload = bytes(8) + (json.dumps(info) + '\n').encode()
     if len(payload) > 30 * 1024 + 8:
         parser.error('fwtool metadata too large')
-    with args.fit.open('r+b') as image:
+    with args.image.open('r+b') as image:
         crc = 0
         while chunk := image.read(1024 * 1024):
             crc = zlib.crc32(chunk, crc)

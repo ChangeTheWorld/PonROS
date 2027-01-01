@@ -5,7 +5,7 @@ include rules.mk
 
 .PHONY: prereq
 prereq:
-	@bash scripts/check-prereq.sh $(filter test-qemu,$(MAKECMDGOALS))
+	@bash scripts/check-prereq.sh $(filter test-qemu,$(MAKECMDGOALS)) $(if $(filter 1,$(SPLIT_UBI)),split-ubi)
 
 include include/kernel.mk
 include include/ros-packages.mk include/image.mk include/fit.mk

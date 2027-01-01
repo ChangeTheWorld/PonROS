@@ -15,7 +15,10 @@ if [[ -n ${CROSS_COMPILE:-} ]]; then
     tools+=("${CROSS_COMPILE}gcc")
     packages+=(gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross)
 fi
-if [[ ${1:-} == test-qemu ]]; then
+if [[ ${1:-} == split-ubi ]]; then
+    tools+=(mksquashfs tar)
+    packages+=(tar)
+elif [[ ${1:-} == test-qemu ]]; then
     tools+=(qemu-system-aarch64)
     packages+=(qemu-system-arm)
 fi

@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Usage: mkramboot-disk.sh [--autorun FILE] OUTPUT DISK_MB PREINIT FLASH_MODULE MAIN_NPK [EXTRA_NPK ...]
+# Usage: mkramboot-disk.sh [--autorun FILE] [--split-ubi DIR] OUTPUT DISK_MB PREINIT FLASH_MODULE MAIN_NPK [EXTRA_NPK ...]
 set -euo pipefail
 export PATH="$PATH:/usr/sbin:/sbin"
 AUTORUN_SCR=""
-if [[ "${1:-}" == "--autorun" ]]; then
-	AUTORUN_SCR=$2
+SPLIT_DIR=""
+while (( $# )); do
+	case "$1" in
+		--autorun) AUTORUN_SCR=$2 ;;
+		--split-ubi) SPLIT_DIR=$2 ;;
+		*) break ;;
+	esac
 	shift 2
-fi
+done
 INITRAMFS_OUT=$1
 DISK_MB=$2
 PREINIT=$3
@@ -151,14 +156,13 @@ truncate -s "$P2_BYTES" "$P2_IMG"
 mke2fs -q -t ext4 -F -m 0 -L "RouterOS" -d "$ROS_ROOT" "$P2_IMG"
 dd if="$P2_IMG" of="$DISK_IMG" bs=512 seek=${P2_START} conv=notrunc,sparse status=none
 
-echo "[3/3] Packing composite initramfs.cpio.xz..."
-python3 - "$WORK/stage2.cpio" "$PREINIT" "$DISK_IMG" "$FLASH_MODULE" "$ROS_ROOT/ponros/wifi/firmware" <<'PY' | xz -C crc32 -1 -T0 > "$WORK/initramfs.cpio.xz"
+pack_initramfs() {
+	python3 - "$WORK/stage2.cpio" "$PREINIT" "$1" "$FLASH_MODULE" "$ROS_ROOT/ponros/wifi/firmware" <<'PY' | xz -C crc32 -1 -T0
 import sys
 from pathlib import Path
 
 orig_cpio = open(sys.argv[1], "rb").read()
 preinit_data = open(sys.argv[2], "rb").read()
-disk_data = open(sys.argv[3], "rb").read()
 
 out = sys.stdout.buffer
 
@@ -217,7 +221,8 @@ while pos + 110 <= len(orig_cpio):
 if not found_init:
     raise RuntimeError("Stage two /init missing")
 write_newc_entry(b"init", 0o100755, preinit_data, max_ino + 1)
-write_newc_entry(b"ros_disk.img", 0o100644, disk_data, max_ino + 2)
+if sys.argv[3]:
+    write_newc_entry(b"ros_disk.img", 0o100644, Path(sys.argv[3]).read_bytes(), max_ino + 2)
 if sys.argv[4]:
     with open(sys.argv[4], "rb") as module:
         write_newc_entry(b"flash-uefi.ko", 0o100600, module.read(), max_ino + 3)
@@ -241,5 +246,16 @@ if firmware.is_dir():
         ino += 1
 write_newc_entry(b"TRAILER!!!", 0, b"", 0)
 PY
+}
+
+echo "[3/3] Packing composite initramfs.cpio.xz..."
+pack_initramfs "$DISK_IMG" > "$WORK/initramfs.cpio.xz"
+if [[ -n "$SPLIT_DIR" ]]; then
+	# Both boot modes must see the same GPT identifiers and RouterOS payload.
+	pack_initramfs "" > "$WORK/initrd.cpio.xz"
+	mksquashfs "$DISK_IMG" "$WORK/root" -comp xz -noappend -all-root -root-mode 755 -no-xattrs -no-progress
+	mkdir -p "$SPLIT_DIR"
+	mv "$WORK/initrd.cpio.xz" "$WORK/root" "$SPLIT_DIR/"
+fi
 mv "$WORK/initramfs.cpio.xz" "$INITRAMFS_OUT"
 ls -lh "$INITRAMFS_OUT"

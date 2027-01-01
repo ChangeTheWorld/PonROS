@@ -18,6 +18,9 @@ kernel.bin: audit
 	cp "$(KERNEL)" "$(PRODUCT)-$@"
 
 AUTORUN_SCR := $(BUILD_DIR)/autorun.scr
+ifeq ($(SPLIT_UBI),1)
+SPLIT_DIR := $(BUILD_DIR)/split
+endif
 ifneq ($(WIFI_DIR),)
 WIFI_CACHE ?= $(DL_DIR)/wifi-$(ROS_VERSION)
 NPU_FIRMWARE_DIR ?= $(WIFI_DIR)/firmware/airoha
@@ -71,6 +74,7 @@ initramfs.cpio.xz: audit $(ROS_DEFCONF) $(ROS_WIFI_DEFCONF)
 		$(if $(ROS_WIFI_DEFCONF),cat "$(ROS_WIFI_DEFCONF)";) \
 	} > "$(AUTORUN_SCR)"
 	scripts/mkramboot-disk.sh $(if $(or $(ROS_IDENTITY),$(ROS_DEFCONF),$(ROS_WIFI_DEFCONF)),--autorun "$(AUTORUN_SCR)") \
+		$(if $(SPLIT_DIR),--split-ubi "$(SPLIT_DIR)") \
 		"$(PRODUCT)-$@" $(ROS_DISK_MB) "$(BUILD_DIR)/preinit" \
 		"" "$(MAIN_NPK)" $(EXTRA_NPKS)
 
