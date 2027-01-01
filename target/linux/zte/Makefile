@@ -1,0 +1,4 @@
+BOARD := zte
+SUBTARGETS := zx279133
+KERNEL_GIT_URL := https://github.com/Enceka/kernel-an758x.git
+KERNEL_GIT_REV := d973828e702eca4f2669e33e94215f854230277e

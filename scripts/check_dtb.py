@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit the resolved AN7581 tree, including indexed factory consumers."""
+"""Audit the resolved board tree, flash protections and RouterOS port assignments."""
 import argparse
 import re
 import subprocess
@@ -9,7 +9,8 @@ from functools import lru_cache
 # External PHY (address, ID, reset GPIO), calibration and serial offsets.
 GPY = (7, '67c9.de10', 34)
 AIR = (15, '03a2.a411', 31)
-BOARDS = {
+G7715V5 = 'zte,g7715v5'
+AN7581 = {
     'fiberhome,hg5585f-ct': (GPY, 0, 0x2010),
     'fiberhome,hg5585f-cu': (None, 0, 0x2010),
     'znxt,zn515xg-d': (AIR, 0x1c0400, 0x141063),
@@ -18,7 +19,7 @@ BOARDS = {
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('dtb')
 parser.add_argument('--mode', choices=('raw', 'ramboot', 'sysupgrade'))
-parser.add_argument('--board', choices=BOARDS)
+parser.add_argument('--board', choices=(*AN7581, G7715V5))
 args = parser.parse_args()
 
 
@@ -50,9 +51,81 @@ def active(node, enabled=True):
     require(status == ('okay' if enabled else 'disabled'), f'{node}: status {status}')
 
 
+def handles_for(*nodes):
+    return ' '.join(prop(node, 'phandle', 'x') for node in nodes)
+
+
+def check_g7715v5(mode, boot):
+    expect('/', 'compatible', 'zte,g7715v5 zte,zxhn-g7715v5 zte,zx279133-g7715v5 zte,zx279133')
+    for arg in ('brd.max_part=8', 'rdinit=/init'):
+        require(arg in boot, f'Missing {arg}')
+    if mode != 'raw' or has('/chosen', 'zxic,bootargs'):
+        expect('/chosen', 'zxic,bootargs', prop('/chosen', 'bootargs'))
+
+    # linux,ubi triggers the kernel's MTD notifier. The split initrd selects rootfs by name.
+    require(not any(arg.startswith('ubi.mtd=') for arg in boot), 'Duplicate UBI attachment')
+    controller = '/soc/spi@10d0f000'
+    flash = controller + '/flash@0'
+    table = flash + '/partitions'
+    active(controller)
+    active(flash)
+    expect(flash, 'compatible', 'spi-nand')
+    expect(flash, 'partitions-only', '', 'x')
+    expect(table, 'compatible', 'fixed-partitions')
+    layout = [('u-boot', 3), ('others', 2), ('parameter_tags', 2), ('wlan', 2),
+              ('usercfg', 8), ('middle', 6), ('kernel', 16), ('ubi', 217)]
+    children = fdt('-l', args.dtb, table).split()
+    require(len(children) == len(layout), f'Unexpected partition list {children}')
+    offset = 0
+    for index, (label, mib) in enumerate(layout):
+        size = mib << 20
+        require(children[index] == f'partition@{offset:x}', f'Wrong mtd{index} offset')
+        node = f'{table}/{children[index]}'
+        active(node)
+        expect(node, 'label', label)
+        expect(node, 'reg', f'{offset:x} {size:x}', 'x')
+        readonly = index < 6 or mode == 'ramboot'
+        require(has(node, 'read-only') == readonly, f'Invalid {mode} mtd{index} ({label}) protection')
+        if label == 'ubi':
+            expect(node, 'compatible', 'linux,ubi')
+        offset += size
+    print(mode, 'mtd0..5 read-only, kernel 16 MiB + UBI 217 MiB',
+          'read-only' if mode == 'ramboot' else 'writable')
+
+    eth = '/soc/ethernet@19000000'
+    mdio = '/soc/mdio@14f01000'
+    companion = '/soc/spi@14f05000/ethernet-switch@0'
+    for node in (eth, mdio, companion, eth + '/pon', '/soc/usb@15008000', '/soc/usb@15010000'):
+        active(node)
+    expect(eth, 'label', 'lan1')
+    expect(eth, 'ros-name', 'ether1')
+    expect(eth, 'phy-mode', '10gbase-r')
+    expect(companion, 'phy-mode', '2500base-x')
+    expect(companion, 'phy-handle', handles_for(mdio + '/ethernet-phy@1'), 'x')
+    active(companion + '/ports/port@2', False)
+    for port, lan in enumerate((4, 3, 2), 1):
+        node = f'{eth}/ge-ports/port@{port}'
+        active(node)
+        expect(node, 'label', f'lan{lan}')
+        expect(node, 'ros-name', f'ether{lan}')
+        expect(node, 'phy-mode', 'gmii')
+        expect(node, 'phy-handle', handles_for(f'{mdio}/ethernet-phy@{10 + port:x}'), 'x')
+    expect(eth + '/pon', 'ros-name', 'pon1')
+    print(G7715V5, 'ether1 (2500BASE-X), ether2..4 (GE), pon1 and USB OK, FTTR disabled')
+
+
 board = prop('/', 'compatible').split()[0]
-require(board in BOARDS and args.board in (None, board), f'Unexpected board {board}')
-phy, cal_offset, serial_offset = BOARDS[board]
+require(board in (*AN7581, G7715V5) and args.board in (None, board), f'Unexpected board {board}')
+boot = prop('/chosen', 'bootargs').split()
+flags = [arg for arg in boot if arg.startswith('ponros.persist=')]
+modes = {'raw': [], 'ramboot': ['ponros.persist=0'], 'sysupgrade': ['ponros.persist=1']}
+mode = args.mode or next((k for k, v in modes.items() if flags == v), None)
+require(mode and flags == modes[mode], 'Invalid ponros.persist bootarg')
+if board == G7715V5:
+    check_g7715v5(mode, boot)
+    sys.exit(0)
+
+phy, cal_offset, serial_offset = AN7581[board]
 spi = phy == AIR
 zn = board == 'znxt,zn515xg-d'
 tree = subprocess.check_output(['dtc', '-q', '-I', 'dtb', '-O', 'dts', args.dtb], text=True)
@@ -91,10 +164,6 @@ pkt = '/reserved-memory/npu-pkt@94000000'
 ba = '/reserved-memory/npu-ba@95000000'
 wifi = '/soc/pcie@1fc20000/pcie@0,0/wifi@0,0'
 eth = '/soc/ethernet@1fb50000'
-
-def handles_for(*nodes):
-    return ' '.join(prop(node, 'phandle', 'x') for node in nodes)
-
 
 # RouterOS opens /sys/class/leds/<DT child name> and reads ros-* from that child.
 # The LED service filters power-led and usb-prefixed names. portN is USB N.
@@ -226,11 +295,7 @@ expect(bl2, 'read-only', '', 'x')
 expect(ubi, 'label', 'ubi')
 expect(ubi, 'reg', '20000 0', 'x')
 expect(factory, 'volname', 'factory')
-boot = prop('/chosen', 'bootargs').split()
-flags = [arg for arg in boot if arg.startswith('ponros.persist=')]
-modes = {'raw': [], 'ramboot': ['ponros.persist=0'], 'sysupgrade': ['ponros.persist=1']}
-mode = args.mode or next((k for k, v in modes.items() if flags == v), None)
-require(mode and flags == modes[mode] and 'ubi.mtd=ubi' in boot, 'Invalid UBI bootargs')
+require('ubi.mtd=ubi' in boot, 'Invalid UBI bootargs')
 if mode != 'raw':
     for arg in ('ros_ppe=1', 'nf_conntrack.acct=1', 'mt7915e.wed_enable=1',
                 'mt7915e.npu_enable=1', 'ros_ppe_l2=1'):
