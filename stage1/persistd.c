@@ -180,7 +180,7 @@ static long long now_ms(void)
 
 int main(void)
 {
-	if (!persistent() || !volume_present() || access("/flash/ponros/persist-ready", F_OK))
+	if (!persistent() || ubi_volume_id(DATA_VOLUME) < 0 || access("/flash/ponros/persist-ready", F_OK))
 		return 0;
 	sigset_t mask;
 	sigemptyset(&mask);

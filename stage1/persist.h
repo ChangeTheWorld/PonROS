@@ -6,11 +6,12 @@
 #define MIN_VALID_EPOCH 1767225600LL
 #define MBR_LICENSE_BYTES 440
 #define MBR_LICENSE_KEY_END 336
-#define VOLUME "ubi0:rootfs_data"
+#define DATA_VOLUME "rootfs_data"
+#define VOLUME "ubi0:" DATA_VOLUME
 #define DIR_FLAGS (O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
 
 bool persistent(void);
-bool volume_present(void);
+int ubi_volume_id(const char *volume);
 int ensure_dir(const char *path);
 int atomic_write(const char *path, const void *data, size_t len, mode_t mode);
 bool excluded(const char *name, bool disk);

@@ -3,8 +3,8 @@
  * RouterOS ARM64 RAMBoot Stage-1 Pre-Init
  *
  * Hydrates /dev/ram0 (Linux brd on-demand RAM block device) sparsely from
- * /ros_disk.img, triggers kernel GPT partition scan (ram0p1 / ram0p2),
- * unlinks /ros_disk.img from rootfs tmpfs to avoid double memory usage,
+ * /ros_disk.img in the initramfs or the read-only ubi0:rootfs SquashFS,
+ * releases the source, triggers the kernel GPT scan (ram0p1 / ram0p2),
  * and execs MikroTik's stage-2 /init.ros as PID 1.
  *
  * Author: Enceka <enceka@yeah.net>
@@ -17,6 +17,7 @@
 #include "persist.h"
 #include <fcntl.h>
 #include <linux/fs.h>
+#include <mtd/ubi-user.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -55,6 +56,7 @@ static void kmsg(const char *msg)
 }
 
 #define PERSIST "/mnt/persist"
+#define ROOTFS "/mnt/rootfs"
 #define STATE PERSIST "/ponros"
 #define RAM "/mnt/ram"
 #define STAGING RAM "/.ponros-tmp"
@@ -176,7 +178,7 @@ static void restore_mbr(int disk)
 
 static bool prepare_state(int disk)
 {
-	for (int i = 0; !volume_present(); i++) {
+	for (int i = 0; ubi_volume_id(DATA_VOLUME) < 0; i++) {
 		if (i == 30) {
 			kmsg("ros-preinit: rootfs_data unavailable, using RAMBoot\n");
 			return false;
@@ -276,64 +278,140 @@ static void restore_state(void)
 		kmsg("ros-preinit: UBIFS unmount failed\n");
 }
 
+struct disk_stats {
+	off_t bytes;
+	size_t written_pages;
+};
+
+static int copy_disk(int img_fd, int ram_fd, struct disk_stats *stats)
+{
+	uint64_t buf[CHUNK_SIZE / sizeof(uint64_t)], capacity;
+	struct stat st;
+
+	if (fstat(img_fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+	    st.st_size % CHUNK_SIZE || ioctl(ram_fd, BLKGETSIZE64, &capacity) ||
+	    (uint64_t)st.st_size > capacity) {
+		kmsg("ros-preinit: invalid disk image size\n");
+		return -1;
+	}
+	while (stats->bytes < st.st_size) {
+		ssize_t n = TEMP_FAILURE_RETRY(read(img_fd, buf, sizeof(buf)));
+
+		if (n != CHUNK_SIZE) {
+			kmsg("ros-preinit: incomplete disk image read\n");
+			return -1;
+		}
+		if (!is_zero_page(buf, CHUNK_SIZE / sizeof(uint64_t))) {
+			if (TEMP_FAILURE_RETRY(pwrite(ram_fd, buf, sizeof(buf), stats->bytes)) != CHUNK_SIZE) {
+				char msg[128];
+				snprintf(msg, sizeof(msg), "ros-preinit: pwrite failed at %lld (errno=%d)\n",
+					 (long long)stats->bytes, errno);
+				kmsg(msg);
+				return -1;
+			}
+			stats->written_pages++;
+		}
+		stats->bytes += n;
+	}
+	return 0;
+}
+
+static int load_split_disk(int ram_fd, struct disk_stats *stats)
+{
+	struct ubi_blkcreate_req req = {0};
+	char volume[32], block[32];
+	int vol_fd = -1, ret = -1;
+
+	if (ensure_dir("/mnt") || ensure_dir(ROOTFS)) {
+		kmsg("ros-preinit: rootfs mount point unavailable\n");
+		return -1;
+	}
+	/* NAND upgrades can recreate rootfs with a different volume ID. */
+	for (int i = 0; i < 100; i++) {
+		int id = ubi_volume_id("rootfs");
+		if (id >= 0) {
+			snprintf(volume, sizeof(volume), "/dev/ubi0_%d", id);
+			snprintf(block, sizeof(block), "/dev/ubiblock0_%d", id);
+			vol_fd = open(volume, O_RDONLY | O_CLOEXEC);
+			if (vol_fd >= 0)
+				break;
+		}
+		usleep(100000);
+	}
+	if (vol_fd < 0) {
+		kmsg("ros-preinit: timeout waiting for ubi0:rootfs\n");
+		return -1;
+	}
+
+	bool created = !ioctl(vol_fd, UBI_IOCVOLCRBLK, &req);
+	if (!created && errno != EEXIST) {
+		kmsg("ros-preinit: ubiblock creation failed\n");
+		goto out;
+	}
+	if (mount(block, ROOTFS, "squashfs", MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC, NULL)) {
+		kmsg("ros-preinit: ubi0:rootfs SquashFS mount failed\n");
+		goto out;
+	}
+	int img_fd = open(ROOTFS DISK_IMAGE, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	if (img_fd < 0) {
+		kmsg("ros-preinit: ubi0:rootfs missing " DISK_IMAGE "\n");
+	} else {
+		ret = copy_disk(img_fd, ram_fd, stats);
+		close(img_fd);
+	}
+	if (umount(ROOTFS)) {
+		kmsg("ros-preinit: ubi0:rootfs unmount failed\n");
+		ret = -1;
+	}
+out:
+	/* Leave a mapping supplied by ubi.block= in its original state. */
+	if (created && ioctl(vol_fd, UBI_IOCVOLRMBLK, 0)) {
+		kmsg("ros-preinit: ubiblock removal failed\n");
+		ret = -1;
+	}
+	close(vol_fd);
+	if (!ret)
+		kmsg("ros-preinit: loaded disk from ubi0:rootfs, SquashFS unmounted\n");
+	return ret;
+}
+
 int main(int argc, char **argv, char **envp)
 {
-	uint64_t buf[CHUNK_SIZE / sizeof(uint64_t)];
-	int img_fd, ram_fd, flash;
-	off_t offset = 0;
-	size_t written_pages = 0;
+	struct disk_stats stats = {0};
+	int img_fd, ram_fd, flash, ret;
 	char logbuf[160];
 
 	(void)argc;
 	mkdir("/dev", 0755);
 	mount("devtmpfs", "/dev", "devtmpfs", 0, NULL);
-
-	img_fd = open(DISK_IMAGE, O_RDONLY);
-	if (img_fd < 0) {
-		snprintf(logbuf, sizeof(logbuf),
-			 "ros-preinit: missing %s (errno=%d)\n",
-			 DISK_IMAGE, errno);
-		kmsg(logbuf);
-		return 1;
-	}
-
-	ram_fd = open(RAM_DEV, O_RDWR);
-	if (ram_fd < 0) {
-		snprintf(logbuf, sizeof(logbuf),
-			 "ros-preinit: open %s failed (errno=%d)\n",
-			 RAM_DEV, errno);
-		kmsg(logbuf);
-		close(img_fd);
-		return 1;
-	}
-
-	for (;;) {
-		ssize_t n = read(img_fd, buf, CHUNK_SIZE);
-
-		if (!n)
-			break;
-		if (n != CHUNK_SIZE) {
-			kmsg("ros-preinit: incomplete disk image read\n");
-			return 1;
-		}
-
-		if (!is_zero_page(buf, CHUNK_SIZE / sizeof(uint64_t))) {
-			if (pwrite(ram_fd, buf, CHUNK_SIZE, offset) != CHUNK_SIZE) {
-				snprintf(logbuf, sizeof(logbuf),
-					 "ros-preinit: pwrite failed at %lld (errno=%d)\n",
-					 (long long)offset, errno);
-				kmsg(logbuf);
-				return 1;
-			}
-			written_pages++;
-		}
-		offset += n;
-	}
-
 	mkdir("/proc", 0555);
 	mkdir("/sys", 0555);
 	bool proc = !mount("proc", "/proc", "proc", 0, NULL);
 	bool sys = !mount("sysfs", "/sys", "sysfs", 0, NULL);
+
+	ram_fd = open(RAM_DEV, O_RDWR);
+	if (ram_fd < 0) {
+		snprintf(logbuf, sizeof(logbuf),
+			 "ros-preinit: open %s failed (errno=%d)\n", RAM_DEV, errno);
+		kmsg(logbuf);
+		return 1;
+	}
+
+	img_fd = open(DISK_IMAGE, O_RDONLY);
+	if (img_fd >= 0) {
+		ret = copy_disk(img_fd, ram_fd, &stats);
+		close(img_fd);
+	} else if (errno == ENOENT && sys) {
+		ret = load_split_disk(ram_fd, &stats);
+	} else {
+		kmsg("ros-preinit: disk image unavailable\n");
+		ret = -1;
+	}
+	if (ret) {
+		close(ram_fd);
+		return 1;
+	}
+
 	bool active = proc && sys && persistent() && prepare_state(ram_fd);
 
 	if (fsync(ram_fd) || ioctl(ram_fd, BLKRRPART, 0) < 0) {
@@ -343,7 +421,6 @@ int main(int argc, char **argv, char **envp)
 		return 1;
 	}
 	close(ram_fd);
-	close(img_fd);
 	if (active)
 		restore_state();
 	if (sys) {
@@ -371,11 +448,13 @@ int main(int argc, char **argv, char **envp)
 		unlink("/flash-uefi.ko");
 	}
 	/* Free the initramfs copy immediately so RAM holds only one sparse copy. */
-	unlink(DISK_IMAGE);
+	if (img_fd >= 0)
+		unlink(DISK_IMAGE);
 
 	snprintf(logbuf, sizeof(logbuf),
 		 "ros-preinit: hydrated %s (%zu KiB non-zero of %lld KiB), chaining %s\n",
-		 RAM_DEV, written_pages * 4, (long long)(offset / 1024), NEXT_INIT);
+		 RAM_DEV, stats.written_pages * (CHUNK_SIZE / 1024),
+		 (long long)(stats.bytes / 1024), NEXT_INIT);
 	kmsg(logbuf);
 
 	/* Stage two re-execs /init when starting its helper processes. */

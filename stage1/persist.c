@@ -33,17 +33,19 @@ bool persistent(void)
 	return enabled;
 }
 
-bool volume_present(void)
+int ubi_volume_id(const char *volume)
 {
 	DIR *dir = opendir("/sys/class/ubi");
 	struct dirent *entry;
-	bool found = false;
+	int found = -1;
 
 	if (!dir)
-		return false;
-	while (!found && (entry = readdir(dir))) {
-		char path[NAME_MAX + 8], name[128];
-		if (strncmp(entry->d_name, "ubi0_", 5))
+		return -1;
+	while ((entry = readdir(dir))) {
+		char path[NAME_MAX + 8], name[NAME_MAX + 2], tail;
+		int id;
+
+		if (sscanf(entry->d_name, "ubi0_%d%c", &id, &tail) != 1 || id < 0)
 			continue;
 		snprintf(path, sizeof(path), "%s/name", entry->d_name);
 		int fd = openat(dirfd(dir), path, O_RDONLY);
@@ -54,7 +56,10 @@ bool volume_present(void)
 		if (n > 0) {
 			name[n] = 0;
 			name[strcspn(name, "\n")] = 0;
-			found = !strcmp(name, "rootfs_data");
+			if (!strcmp(name, volume)) {
+				found = id;
+				break;
+			}
 		}
 	}
 	closedir(dir);
