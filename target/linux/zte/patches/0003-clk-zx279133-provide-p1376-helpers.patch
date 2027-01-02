@@ -1,0 +1,47 @@
+From: PonROS SG350H port <noreply@localhost>
+Subject: [PATCH] clk: zx279133: provide P1376 helpers for the watchdog
+
+The ZX279133 watchdog driver calls zx279133_p1376_stock_rate_get() and the
+P1376 notifier registration helpers.  OpenONU supplies the implementations in
+patch 723 (ZX279132 G7615 bring-up), which is outside the cleanly-applying
+subset.  Provide the stock-rate and notifier-chain parts needed by the
+watchdog; SG350H bring-up does not perform CPU PLL transitions.
+
+--- a/drivers/clk/clk-zx279133.c
++++ b/drivers/clk/clk-zx279133.c
+@@ -152,6 +152,35 @@
+ static DEFINE_SPINLOCK(zx279133_topcrm_lock);
+ static DEFINE_MUTEX(zx279133_cpu_pll_lock);
+ 
++/*
++ * Bring-up implementation of the P1376 clock helpers declared in
++ * zx279133-pll.h.  OpenONU provides the full CPU overclock notifier in patch
++ * 723, which is outside the cleanly-applying subset.  The SG350H watchdog
++ * only needs the stock rate and a working registration chain; CPU PLL
++ * transitions are not used by this bring-up target.
++ */
++static BLOCKING_NOTIFIER_HEAD(zx279133_p1376_notifier_list);
++
++unsigned long zx279133_p1376_stock_rate_get(void)
++{
++	return ZX279133_P1376_STOCK_HZ;
++}
++EXPORT_SYMBOL_GPL(zx279133_p1376_stock_rate_get);
++
++int zx279133_p1376_notifier_register(struct notifier_block *nb)
++{
++	return blocking_notifier_chain_register(&zx279133_p1376_notifier_list,
++						 nb);
++}
++EXPORT_SYMBOL_GPL(zx279133_p1376_notifier_register);
++
++int zx279133_p1376_notifier_unregister(struct notifier_block *nb)
++{
++	return blocking_notifier_chain_unregister(&zx279133_p1376_notifier_list,
++						   nb);
++}
++EXPORT_SYMBOL_GPL(zx279133_p1376_notifier_unregister);
++
+ void zx279133_cpu_pll_transition_lock(void)
+ {
+ 	mutex_lock(&zx279133_cpu_pll_lock);
