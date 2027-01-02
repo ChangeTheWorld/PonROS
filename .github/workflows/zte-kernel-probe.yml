@@ -1,0 +1,94 @@
+name: ZTE 7.4 kernel patch probe
+
+on:
+  push:
+    branches: [port/star-sg350h]
+    paths:
+      - .github/workflows/zte-kernel-probe.yml
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch OpenONU ZTE target and RouterOS kernel base
+        run: |
+          set -e
+          mkdir -p /tmp/probe
+          git init -q /tmp/probe/openonu
+          git -C /tmp/probe/openonu remote add origin https://github.com/OpenONU/OpenONU.git
+          git -C /tmp/probe/openonu fetch --depth 1 origin aef5fc5599e4bac2e1719e279bd0cce956f18c8a
+          git -C /tmp/probe/openonu checkout -q FETCH_HEAD
+
+          git init -q /tmp/probe/kernel
+          git -C /tmp/probe/kernel remote add origin https://github.com/Enceka/kernel-onutik.git
+          git -C /tmp/probe/kernel fetch --depth 1 origin 6a8d1f0938d8a59763836833ca5e4c9eda288af7
+          git -C /tmp/probe/kernel checkout -q FETCH_HEAD
+
+      - name: Apply OpenONU ZTE 7.4 patches onto RouterOS kernel
+        run: |
+          set -u
+          cp -a /tmp/probe/openonu/target/linux/zte/files/. /tmp/probe/kernel/
+          cd /tmp/probe/kernel
+          : > /tmp/probe/failed.txt
+          : > /tmp/probe/failure.log
+          applied=0
+          failed=0
+          total=0
+          for p in /tmp/probe/openonu/target/linux/zte/patches-7.4/*.patch; do
+            total=$((total + 1))
+            name=$(basename "$p")
+            if patch -p1 --forward --batch --no-backup-if-mismatch < "$p" > /tmp/probe/patch.out 2>&1; then
+              applied=$((applied + 1))
+            else
+              failed=$((failed + 1))
+              echo "$name" >> /tmp/probe/failed.txt
+              {
+                echo "### $name"
+                sed -n '1,100p' /tmp/probe/patch.out
+                echo
+              } >> /tmp/probe/failure.log
+            fi
+          done
+          {
+            echo "# ZTE 7.4 kernel patch probe"
+            echo
+            echo "- Base kernel: Enceka/kernel-onutik@6a8d1f0938d8a59763836833ca5e4c9eda288af7"
+            echo "- ZTE patch source: OpenONU/OpenONU@aef5fc5599e4bac2e1719e279bd0cce956f18c8a"
+            echo "- Patch files: $total"
+            echo "- Applied cleanly: $applied"
+            echo "- Patches requiring manual resolution: $failed"
+            echo
+            echo "## Failed patches"
+            if [ -s /tmp/probe/failed.txt ]; then
+              sed 's/^/- /' /tmp/probe/failed.txt
+            else
+              echo "None"
+            fi
+            echo
+            echo "## Reject files"
+            find . -name '*.rej' -type f | sort | while read -r rej; do
+              echo "- ${rej#./}: $(grep -c '^@@' "$rej" || true) rejected hunk(s)"
+            done
+            echo
+            echo "## Failure details (first 100 lines per patch)"
+            cat /tmp/probe/failure.log
+          } > "$GITHUB_WORKSPACE/docs/porting/zte-kernel-probe.md"
+          echo "applied=$applied failed=$failed total=$total" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit probe report to the port branch
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/porting/zte-kernel-probe.md
+          if git diff --cached --quiet; then
+            echo "No probe report changes"
+            exit 0
+          fi
+          git commit -m "docs: add automated ZTE 7.4 kernel patch probe report"
+          git push origin "HEAD:port/star-sg350h"
