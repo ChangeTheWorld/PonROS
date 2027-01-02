@@ -126,3 +126,62 @@ static void sha_hex(const byte *p, size_t len, char out[65]) {
     for (int i = 0; i < 32; i++)
         snprintf(out + i * 2, 3, "%02x", hash[i]);
 }
+
+struct sha256_ctx {
+    uint32_t h[8];
+    byte buf[64];
+    size_t used;
+    uint64_t total;
+};
+
+static void sha256_init(struct sha256_ctx *c) {
+    static const uint32_t iv[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    memcpy(c->h, iv, sizeof(iv));
+    c->used = 0;
+    c->total = 0;
+}
+
+static void sha256_update(struct sha256_ctx *c, const byte *p, size_t len) {
+    c->total += len;
+    if (c->used) {
+        size_t take = 64 - c->used;
+        if (take > len)
+            take = len;
+        memcpy(c->buf + c->used, p, take);
+        c->used += take;
+        p += take;
+        len -= take;
+        if (c->used == 64) {
+            sha256_block(c->h, c->buf);
+            c->used = 0;
+        }
+    }
+    while (len >= 64) {
+        sha256_block(c->h, p);
+        p += 64;
+        len -= 64;
+    }
+    if (len) {
+        memcpy(c->buf, p, len);
+        c->used = len;
+    }
+}
+
+static void sha256_final_hex(struct sha256_ctx *c, char out[65]) {
+    byte tail[128] = {0};
+    memcpy(tail, c->buf, c->used);
+    tail[c->used] = 128;
+    size_t end = c->used < 56 ? 64 : 128;
+    uint64_t bits = c->total * 8;
+    put32(tail + end - 8, bits >> 32);
+    put32(tail + end - 4, bits);
+    sha256_block(c->h, tail);
+    if (end == 128)
+        sha256_block(c->h, tail + 64);
+    byte hash[32];
+    for (int i = 0; i < 8; i++)
+        put32(hash + i * 4, c->h[i]);
+    for (int i = 0; i < 32; i++)
+        snprintf(out + i * 2, 3, "%02x", hash[i]);
+}

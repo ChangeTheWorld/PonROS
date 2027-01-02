@@ -8,6 +8,7 @@
 #include <signal.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -639,8 +640,12 @@ static const char *verify(byte *data, struct fw_info *info, const char *override
     return error;
 }
 
-// Keep the exact verified bytes private until readback, even if the staging
-// path is replaced or the filesystem containing the source is unmounted.
+static void release_snapshot(byte *data, size_t size) {
+    if (data && size)
+        munmap(data, size);
+}
+
+// Map the verified file read-only to avoid duplicating 30+ MiB images in RAM.
 static byte *inspect_snapshot(const char *path, const char *override, struct fw_info *info,
                               struct layout *l) {
     *info = (struct fw_info){0};
@@ -657,17 +662,16 @@ static byte *inspect_snapshot(const char *path, const char *override, struct fw_
         info->size = st.st_size;
         if (info->size < 4 * MIB || info->size > 60 * MIB)
             info->error = "Image size outside 4–60 MiB";
-        else if (!(data = malloc(info->size)))
+        else if ((data = mmap(NULL, info->size, PROT_READ, MAP_SHARED, fd, 0)) == MAP_FAILED) {
+            data = NULL;
             info->error = "Out of memory";
-        else if (!transfer(fd, data, info->size, false))
-            info->error = "Short image read";
-        else
+        } else
             info->error = verify(data, info, override);
     }
     if (fd >= 0)
         close(fd);
     if (info->error) {
-        free(data);
+        release_snapshot(data, info->size);
         return NULL;
     }
     info->valid = true;
@@ -698,7 +702,8 @@ static byte *inspect_snapshot(const char *path, const char *override, struct fw_
 
 bool fw_inspect(const char *path, const char *override, struct fw_info *info) {
     struct layout l;
-    free(inspect_snapshot(path, override, info, &l));
+    byte *data = inspect_snapshot(path, override, info, &l);
+    release_snapshot(data, info->size);
     return info->valid && info->compatible_match;
 }
 
@@ -1326,16 +1331,41 @@ static const char *write_split_kernel(const struct layout *l, const byte *data, 
     return error;
 }
 
+static bool sha256_fd(int fd, size_t size, char out[65]) {
+    byte *buf = malloc(CHUNK);
+    if (!buf)
+        return false;
+    struct sha256_ctx ctx;
+    sha256_init(&ctx);
+    size_t rem = size;
+    bool ok = true;
+    while (rem) {
+        size_t n = rem > CHUNK ? CHUNK : rem;
+        if (!transfer(fd, buf, n, false)) {
+            ok = false;
+            break;
+        }
+        sha256_update(&ctx, buf, n);
+        rem -= n;
+    }
+    free(buf);
+    if (ok)
+        sha256_final_hex(&ctx, out);
+    return ok;
+}
+
 static const char *verify_split_kernel(const struct layout *l, const byte *expected, size_t size) {
     struct mtd_info_user info;
     int fd = open_mtd_partition(l->kernel_mtd, "kernel", &info);
     if (fd < 0)
         return "Cannot open kernel MTD for readback";
-    byte *actual = malloc(size);
-    if (!actual) {
+    byte *buf = malloc(info.erasesize);
+    if (!buf) {
         close(fd);
         return "Out of memory";
     }
+    struct sha256_ctx ctx;
+    sha256_init(&ctx);
     size_t pos = 0;
     const char *error = NULL;
     for (uint64_t offset = 0; offset < info.size && pos < size; offset += info.erasesize) {
@@ -1350,22 +1380,23 @@ static const char *verify_split_kernel(const struct layout *l, const byte *expec
         size_t n = size - pos;
         if (n > info.erasesize)
             n = info.erasesize;
-        if (pread(fd, actual + pos, n, offset) != (ssize_t)n) {
+        if (pread(fd, buf, n, offset) != (ssize_t)n) {
             error = "Kernel MTD readback failed";
             break;
         }
+        sha256_update(&ctx, buf, n);
         pos += n;
     }
     if (!error && pos != size)
         error = "Kernel MTD readback is short";
     if (!error) {
         char actual_hash[65], expected_hash[65];
-        sha_hex(actual, size, actual_hash);
+        sha256_final_hex(&ctx, actual_hash);
         sha_hex(expected, size, expected_hash);
         if (strcasecmp(actual_hash, expected_hash))
             error = "Kernel MTD readback SHA-256 mismatch";
     }
-    free(actual);
+    free(buf);
     close(fd);
     return error;
 }
@@ -1401,17 +1432,12 @@ static const char *update_split_rootfs(int fd, struct layout *l, const byte *roo
     rootfd = ubi_open_named(l->rootfs.id, "rootfs", O_RDONLY);
     if (rootfd < 0)
         return "UBI rootfs readback open failed";
-    byte *actual = malloc(size);
-    if (!actual || !transfer(rootfd, actual, size, false)) {
-        free(actual);
-        close(rootfd);
-        return "UBI rootfs readback failed";
-    }
     char actual_hash[65], expected_hash[65];
-    sha_hex(actual, size, actual_hash);
-    sha_hex(root, size, expected_hash);
-    free(actual);
+    ok = sha256_fd(rootfd, size, actual_hash);
     close(rootfd);
+    if (!ok)
+        return "UBI rootfs readback failed";
+    sha_hex(root, size, expected_hash);
     if (strcasecmp(actual_hash, expected_hash))
         return "UBI rootfs readback SHA-256 mismatch";
     (void)keep;
@@ -1507,17 +1533,14 @@ const char *fw_flash(const char *path, const char *expected, bool keep) {
     // Verify every completed fit update, even after a subsequent restore error.
     if (l.fit_written) {
         int fd = ubi_open(l.fit.id, O_RDONLY);
-        if (fd < 0 || !transfer(fd, data, info.size, false))
+        char actual[65];
+        if (fd < 0 || !sha256_fd(fd, info.size, actual))
             error = "UBI fit readback failed";
-        else {
-            char actual[65];
-            sha_hex(data, info.size, actual);
-            if (strcasecmp(actual, expected))
-                error = "UBI fit readback SHA-256 mismatch";
-        }
+        else if (strcasecmp(actual, expected))
+            error = "UBI fit readback SHA-256 mismatch";
         if (fd >= 0)
             close(fd);
     }
-    free(data);
+    release_snapshot(data, info.size);
     return error;
 }
