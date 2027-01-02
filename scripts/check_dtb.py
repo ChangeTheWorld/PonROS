@@ -47,7 +47,7 @@ def has(node, name):
 
 
 def active(node, enabled=True):
-    status = fdt('-d', 'okay', args.dtb, node, 'status')
+    status = prop(node, 'status') if has(node, 'status') else 'okay'
     require(status == ('okay' if enabled else 'disabled'), f'{node}: status {status}')
 
 
@@ -97,11 +97,38 @@ def check_g7715v5(mode, boot):
     companion = '/soc/spi@14f05000/ethernet-switch@0'
     for node in (eth, mdio, companion, eth + '/pon', '/soc/usb@15008000', '/soc/usb@15010000'):
         active(node)
-    expect(eth, 'label', 'lan1')
-    expect(eth, 'ros-name', 'ether1')
+    if mode != 'raw':
+        for arg in ('ros_ppe=1', 'nf_conntrack.acct=1'):
+            require(boot.count(arg) == 1, f'Missing or duplicate {arg}')
+    expect(eth, 'label', 'nppt0')
+    require(not has(eth, 'ros-name'), 'The 10G XMAC conduit must be private')
     expect(eth, 'phy-mode', '10gbase-r')
-    expect(companion, 'phy-mode', '2500base-x')
-    expect(companion, 'phy-handle', handles_for(mdio + '/ethernet-phy@1'), 'x')
+    expect(eth + '/fixed-link', 'speed', '10000', 'u')
+    expect(eth, 'zte,primary-xmac', '0', 'u')
+    expect(eth, 'zte,primary-hw-port', '5', 'u')
+    for name in ('zte,direct-multi-port', 'zte,companion-port', 'zte,woe-ext-desc-32b'):
+        expect(eth, name, '', 'x')
+    for name, path in [('phys', '/soc/phy@16100000'),
+                       ('pcs-handle', '/soc/ethernet-pcs@1a000000'),
+                       ('zte,pon-route', '/soc/syscon@17000080')]:
+        active(path)
+        expect(eth, name, handles_for(path), 'x')
+    expect(eth, 'nvmem-cell-names', 'mac-seed')
+    seed = '/soc/efuse@14f11000/nvmem-layout/mac-seed@0'
+    expect(eth, 'nvmem-cells', handles_for(seed), 'x')
+    expect(seed, 'reg', '0 40', 'x')
+    lan1 = companion + '/ports/port@3'
+    active(lan1)
+    expect(eth, 'zte,companion-lan', handles_for(lan1), 'x')
+    require(not has(companion, 'phy-handle'), 'UNI57 must own the copper PHY')
+    expect(lan1, 'label', 'lan1')
+    expect(lan1, 'ros-name', 'ether1')
+    expect(lan1, 'phy-mode', '2500base-x')
+    rtl = mdio + '/ethernet-phy@1'
+    active(rtl)
+    expect(lan1, 'phy-handle', handles_for(rtl), 'x')
+    expect(rtl, 'compatible', 'ethernet-phy-ieee802.3-c45')
+    expect(rtl, 'reg', '1', 'u')
     active(companion + '/ports/port@2', False)
     for port, lan in enumerate((4, 3, 2), 1):
         node = f'{eth}/ge-ports/port@{port}'
@@ -109,8 +136,40 @@ def check_g7715v5(mode, boot):
         expect(node, 'label', f'lan{lan}')
         expect(node, 'ros-name', f'ether{lan}')
         expect(node, 'phy-mode', 'gmii')
-        expect(node, 'phy-handle', handles_for(f'{mdio}/ethernet-phy@{10 + port:x}'), 'x')
+        phy = f'{mdio}/ethernet-phy@{10 + port:x}'
+        active(phy)
+        expect(phy, 'compatible', 'ethernet-phy-ieee802.3-c22')
+        expect(phy, 'reg', str(10 + port), 'u')
+        expect(node, 'phy-handle', handles_for(phy), 'x')
     expect(eth + '/pon', 'ros-name', 'pon1')
+    expect(eth + '/pon', 'zte,pri-i2c', handles_for('/soc/i2c@14f03000'), 'x')
+    for name in ('zte,keep-txp-gpio-mux', 'zte,defer-tx-until-configured'):
+        expect(eth + '/pon', name, '', 'x')
+    woe = '/soc/woe@19200000'
+    wifi = '/soc/pcie@15200000/pcie@0,0/wifi@0,0'
+    active(woe)
+    active('/soc/pcie@15200000')
+    active(wifi)
+    expect(wifi, 'zte,woe-offload', '', 'x')
+    expect(wifi, 'compatible', 'pci17cb,1109')
+    expect(wifi, 'firmware-name', 'zte-g7715v5')
+    expect(wifi, 'qcom,ath12k-dualmac-fallback', '', 'x')
+    expect(wifi, 'qcom,ath12k-2ghz-cca-threshold', 'ffffffe2', 'x')
+    expect('/soc/pcie@15200000', 'dma-coherent', '', 'x')
+    expect('/soc/pcie@15200000', 'dma-ranges',
+           '42000000 0 80000000 0 80000000 0 40000000 2000000 0 19200000 0 19200000 0 10000', 'x')
+    reserved = '/reserved-memory/'
+    pools = [reserved + name for name in ('bmu', 'se-hash', 'idm', 'buffer@91000000')]
+    expect(eth, 'memory-region-names', 'bmu se-hash idm se-ddr')
+    expect(eth, 'memory-region', handles_for(*pools), 'x')
+    expect(woe, 'memory-region', handles_for(reserved + 'buffer@93000000'), 'x')
+    for addr in ('91000000', '93000000'):
+        node = reserved + 'buffer@' + addr
+        expect(node, 'reg', f'0 {addr} 0 2000000', 'x')
+        expect(node, 'no-map', '', 'x')
+    for node, size in zip(pools, ('1300000', '1000000', 'a00000')):
+        expect(node, 'size', f'0 {size}', 'x')
+        expect(node, 'no-map', '', 'x')
     print(G7715V5, 'ether1 (2500BASE-X), ether2..4 (GE), pon1 and USB OK, FTTR disabled')
 
 

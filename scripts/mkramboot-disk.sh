@@ -113,6 +113,10 @@ if [[ -n "${EN8811H_FIRMWARE_PAYLOAD:-}" ]]; then
 	mkdir -p "$ROS_ROOT/ponros/wifi/firmware/airoha"
 	cp -a "$EN8811H_FIRMWARE_PAYLOAD/airoha/." "$ROS_ROOT/ponros/wifi/firmware/airoha/"
 fi
+if [[ -n "${ZTE_FIRMWARE_PAYLOAD:-}" ]]; then
+	mkdir -p "$ROS_ROOT/ponros/wifi/firmware"
+	cp -a "$ZTE_FIRMWARE_PAYLOAD/." "$ROS_ROOT/ponros/wifi/firmware/"
+fi
 if [[ -n "${PON_PAYLOAD:-}" ]]; then
 	cp -a "$PON_PAYLOAD" "$ROS_ROOT/ponros/pon"
 	if [[ -d "$ROS_ROOT/ponros/wifi/firmware/airoha" ]]; then
