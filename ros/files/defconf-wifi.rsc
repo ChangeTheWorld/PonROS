@@ -32,13 +32,17 @@
             :set targetName ("5G-" . $count5g)
             :set targetSsid ("PonROS_5G-" . $count5g)
         }
-        :if ($bands ~ "5ghz-ax") do={
-            :set targetBand "5ghz-ax"
+        :if ($bands ~ "5ghz-be") do={
+            :set targetBand "5ghz-be"
         } else={
-            :if ($bands ~ "5ghz-ac") do={
-                :set targetBand "5ghz-ac"
+            :if ($bands ~ "5ghz-ax") do={
+                :set targetBand "5ghz-ax"
             } else={
-                :set targetBand "5ghz-n"
+                :if ($bands ~ "5ghz-ac") do={
+                    :set targetBand "5ghz-ac"
+                } else={
+                    :set targetBand "5ghz-n"
+                }
             }
         }
         :if ($bands ~ "20/40/80mhz") do={
@@ -54,15 +58,20 @@
                 :set targetName ("2.4G-" . $count2g)
                 :set targetSsid ("PonROS-" . $count2g)
             }
-            :if ($bands ~ "2ghz-ax") do={
-                :set targetBand "2ghz-ax"
+            :if ($bands ~ "2ghz-be") do={
+                :set targetBand "2ghz-be"
             } else={
-                :set targetBand "2ghz-n"
+                :if ($bands ~ "2ghz-ax") do={
+                    :set targetBand "2ghz-ax"
+                } else={
+                    :set targetBand "2ghz-n"
+                }
             }
         }
     }
 
     :if ([:len $targetName] > 0) do={
+        :do { /interface wifi unset [find where name=$ifName] mld-interface } on-error={}
         /interface wifi set [find where name=$ifName] \
             name=$targetName \
             configuration.mode=ap \

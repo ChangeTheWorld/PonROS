@@ -27,17 +27,3 @@
 /ip dhcp-client add interface=ether1 disabled=no comment="defconf"
 
 /system ntp client set enabled=yes servers=ntp.aliyun.com,time.cloudflare.com,pool.ntp.org
-
-# QCN9224 exposes one wiphy with two RouterOS radios.
-:local wifiWait 0
-:while (([:len [/interface wifi radio find]] < 1) && ($wifiWait < 20)) do={ :delay 1s; :set wifiWait ($wifiWait + 1) }
-:local hasBridge ([:len [/interface bridge find where name="bridge"]] > 0)
-:foreach r in=[/interface wifi radio find] do={
-    :local ifName [/interface wifi radio get $r interface]
-    :local bands [:tostr [/interface wifi radio get $r bands]]
-    :local targetName ""
-    :local targetSsid ""
-    :local targetBand ""
-    :if ($bands ~ "5ghz-") do={ :set targetName "wifi2"; :set targetSsid "PonROS_5G"; :set targetBand "5ghz-ax" } else={ :if ($bands ~ "2ghz-") do={ :set targetName "wifi1"; :set targetSsid "PonROS"; :set targetBand "2ghz-ax" } }
-    :if ([:len $targetName] > 0) do={ /interface wifi set [find where name=$ifName] name=$targetName configuration.mode=ap configuration.ssid=$targetSsid configuration.country=China security.authentication-types=wpa2-psk,wpa3-psk security.passphrase="12345678" channel.band=$targetBand disabled=no; :if ($hasBridge && ([:len [/interface bridge port find where interface=$targetName]] = 0)) do={ /interface bridge port add bridge=bridge interface=$targetName comment="defconf" } }
-}
