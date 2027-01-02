@@ -27,7 +27,12 @@ kernel: prepare
 	$(KMAKE) -j$(JOBS) Image modules $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
 	grep -Fx '7.4.0' "$(OBJ)/include/config/kernel.release"
 ifneq ($(DEVICE_DTS),)
-	test -z "$$(grep '=m$$' "$(OBJ)/.config")"
+	if [[ "$(SUBTARGET)" == "zx279133" ]]; then \
+		test -s "$(OBJ)/drivers/net/wireless/ath/ath12k/ath12k.ko"; \
+		test -s "$(OBJ)/drivers/net/wireless/ath/ath12k/wifi7/ath12k_wifi7.ko"; \
+	else \
+		test -z "$$(grep '=m$$' "$(OBJ)/.config")"; \
+	fi
 	for module in nf_{conntrack,nat}_{ftp,tftp,irc,h323,sip,pptp}; do \
 		grep -Fx "net/netfilter/ros/$$module.o" "$(OBJ)/net/netfilter/ros/modules.order"; \
 	done

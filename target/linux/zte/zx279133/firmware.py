@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Stage verified ZX279133 firmware for both initrds and the RouterOS disk."""
+"""Stage public G7715V5 firmware with strict checksums.
+
+Per-unit QCN9224 calibration is deliberately absent here.  It is read from the
+router's read-only ``wlan`` JFFS2 partition by wifi/start.sh at runtime.
+"""
 import hashlib
 import os
 from pathlib import Path
@@ -8,60 +12,90 @@ import subprocess
 import sys
 import tempfile
 
-
 ZWRT_REV = "7f836f1cc6b18e57b49e59a915d069b2a87bf9d5"
 NPU_SOURCE = "package/firmware/zte/flies/zx279133-npu.bin"
 NPU_SHA256 = "056da8ecb66d8aa13248eb974a87b81ad97d96507fc5c526edbe2b98cc992b40"
 
-QCN = "ath12k/QCN9274/hw2.0"
-BOARD = QCN + "/zte-g7715v5"
-# Board files live in the local G7715V5 overlay. Keep the unit calibration
-# out of git. The firmware and regdb are from linux-firmware 66a9a75560fc.
-RADIO_FILES = {
-    f"{BOARD}/firmware-2.bin": "5115c1c1e91278f0c50dcf2bbdacf9ba666cd5e99d225005c4d462d234deebfc",
-    f"{BOARD}/regdb.bin": "3b064e269c22861ca80b2c2052df28b0d414344ba810b47b302eecbfb0310eb9",
-    f"{BOARD}/cal-pci-0000:01:00.0.bin": "271d5c0f9c0c7105dc95d0cac23efe5768246a3c6e03d96fe326beae0469beb9",
-    f"{QCN}/board-2.bin": "7a2808109f07294bea19fa3eb3212886291dd39ac78f1aebd211dc5814daeb5a",
-    "regulatory.db": "7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641",
-    "regulatory.db.p7s": "50332f0db09b8bcc719235ec4985c27377f2cc2f42abb7b5dcf951866c5a888a",
+# These are public board and regulatory files.  The calibration file is not a
+# build input and must never be copied from a local ZWRT overlay.
+FILES = {
+    "ath12k/QCN9274/hw2.0/regdb.bin": (
+        "3b064e269c22861ca80b2c2052df28b0d414344ba810b47b302eecbfb0310eb9",
+        f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/files/lib/firmware/ath12k/QCN9274/hw2.0/zte-g7715v5/regdb.bin",
+        "files/lib/firmware/ath12k/QCN9274/hw2.0/zte-g7715v5/regdb.bin",
+    ),
+    "ath12k/QCN9274/hw2.0/board-2.bin": (
+        "7a2808109f07294bea19fa3eb3212886291dd39ac78f1aebd211dc5814daeb5a",
+        f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/files/lib/firmware/ath12k/QCN9274/hw2.0/board-2.bin",
+        "files/lib/firmware/ath12k/QCN9274/hw2.0/board-2.bin",
+    ),
+    "regulatory.db": (
+        "7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641",
+        f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/files/lib/firmware/regulatory.db",
+        "files/lib/firmware/regulatory.db",
+    ),
+    "regulatory.db.p7s": (
+        "50332f0db09b8bcc719235ec4985c27377f2cc2f42abb7b5dcf951866c5a888a",
+        f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/files/lib/firmware/regulatory.db.p7s",
+        "files/lib/firmware/regulatory.db.p7s",
+    ),
 }
+
+# RouterOS supplies this Qualcomm firmware in the public wifi-qcom-be package.
+# Keep the URL pinned so CI never silently picks a different payload.
+FILES["ath12k/QCN9274/hw2.0/firmware-2.bin"] = (
+    "5115c1c1e91278f0c50dcf2bbdacf9ba666cd5e99d225005c4d462d234deebfc",
+    "https://raw.githubusercontent.com/Enceka/routeros-firmware/7.25.3/ath12k/QCN9274/hw2.0/firmware-2.bin",
+    "files/lib/firmware/ath12k/QCN9274/hw2.0/firmware-2.bin",
+)
 
 
 def verify(path, digest):
-    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-        sys.exit(f"Firmware checksum mismatch for {path.name}")
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != digest:
+        sys.exit(f"Firmware checksum mismatch for {path.name}: {actual}")
 
 
-def stage(cache, out, name, digest, source):
+def fetch(cache, name, digest, url, local_source, zwrt):
     path = cache / name
-    if not path.is_file():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=path.parent) as work:
-            tmp = Path(work) / path.name
-            if os.environ.get("ZWRT_SOURCE"):
-                local = Path(os.environ["ZWRT_SOURCE"]) / source
-                if not local.is_file():
-                    sys.exit(f"Missing {source} in ZWRT_SOURCE")
+    if path.is_file():
+        verify(path, digest)
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+        tmp = Path(work) / path.name
+        local_root = os.environ.get("ZWRT_SOURCE")
+        if local_root:
+            local = Path(local_root) / local_source
+            if local.is_file():
                 shutil.copyfile(local, tmp)
-            elif source == NPU_SOURCE:
-                url = f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/{source}"
-                subprocess.run(["curl", "-fsSL", "--retry", "3", url, "-o", tmp], check=True)
-            else:
-                sys.exit(f"Set ZWRT_SOURCE with the G7715V5 files overlay or populate {path}")
-            verify(tmp, digest)
-            os.replace(tmp, path)
-    verify(path, digest)
-    target = out / name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(path, target)
-    target.chmod(0o644)
-    verify(target, digest)
-    print(f"{name} SHA-256 {digest} OK")
+            elif zwrt:
+                sys.exit(f"Missing public firmware {local_source} in ZWRT_SOURCE")
+        if not tmp.exists():
+            subprocess.run(["curl", "-fsSL", "--retry", "3", url, "-o", tmp], check=True)
+        verify(tmp, digest)
+        os.replace(tmp, path)
+    return path
 
 
-cache, output = map(Path, sys.argv[1:])
+cache, output = map(Path, sys.argv[1:3])
 if output.exists():
     shutil.rmtree(output)
-stage(cache, output, "zte/zx279133-npu.bin", NPU_SHA256, NPU_SOURCE)
-for filename, sha256 in RADIO_FILES.items():
-    stage(cache, output, filename, sha256, f"files/lib/firmware/{filename}")
+
+# The ZTE NPU image is public in the pinned ZWRT tree.  It is separate from
+# the per-unit RF calibration and remains useful for the device's datapath.
+npu = fetch(cache, "zte/zx279133-npu.bin", NPU_SHA256,
+            f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/{NPU_SOURCE}",
+            NPU_SOURCE, True)
+npu_target = output / "zte/zx279133-npu.bin"
+npu_target.parent.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(npu, npu_target)
+npu_target.chmod(0o644)
+verify(npu_target, NPU_SHA256)
+for name, (digest, url, local_source) in FILES.items():
+    source = fetch(cache, name, digest, url, local_source, True)
+    target = output / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    target.chmod(0o644)
+    verify(target, digest)

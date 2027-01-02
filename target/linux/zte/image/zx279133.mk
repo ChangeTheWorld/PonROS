@@ -7,6 +7,7 @@ define Device/zte_g7715v5
   ROS_IDENTITY := G7715V5
   ROS_DISK_MB := 96
   ROS_EXTRA_PACKAGES := option
+  WIFI_DIR := $(BOARD_DIR)/zx279133/wifi
   ROS_DEFCONF := $(BOARD_DIR)/defconf/zx279133-4port.rsc
   RAMBOOT_RO_NODES := /soc/spi@10d0f000/flash@0/partitions/partition@1700000 \
                       /soc/spi@10d0f000/flash@0/partitions/partition@2700000
