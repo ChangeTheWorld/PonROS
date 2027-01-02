@@ -40,7 +40,10 @@
 - 740-net-zx279133-native-multicast-offload.patch (dry-run rejected)
 - 741-net-zx279132-g7615-wan-lan-up-port.patch (dry-run rejected)
 - Build exit code: 0
+- Kernel release: 7.4.0+
 - Result: **Image and zx279133-star-sg350h.dtb built successfully**
+- Image: 23990784 bytes
+- DTB: 23801 bytes
 
 ## Config sanity check
 CONFIG_ROUTEROS_COMPAT=y
@@ -77,24 +80,7 @@ CONFIG_COMMON_CLK_ZX279133=y
 
 ## Last 500 lines of build log
 ```text
-  AR      drivers/usb/chipidea/built-in.a
-  AR      drivers/media/i2c/built-in.a
-  AR      drivers/media/tuners/built-in.a
-  AR      drivers/media/rc/keymaps/built-in.a
-  AR      drivers/media/rc/built-in.a
-  AR      drivers/media/common/b2c2/built-in.a
-  AR      drivers/media/common/saa7146/built-in.a
-  AR      drivers/media/common/siano/built-in.a
-  AR      drivers/media/common/v4l2-tpg/built-in.a
-  AR      drivers/media/common/videobuf2/built-in.a
-  AR      drivers/media/common/built-in.a
-  AR      drivers/media/platform/allegro-dvt/built-in.a
-  AR      drivers/media/platform/amd/isp4/built-in.a
-  AR      drivers/media/platform/amd/built-in.a
-  AR      drivers/media/platform/amlogic/c3/isp/built-in.a
   AR      drivers/media/platform/amlogic/c3/mipi-adapter/built-in.a
-  CC      net/mptcp/token.o
-  CC      drivers/usb/typec/pd.o
   AR      drivers/media/platform/amlogic/c3/mipi-csi2/built-in.a
   AR      drivers/media/platform/amlogic/c3/built-in.a
   AR      drivers/media/platform/amlogic/meson-ge2d/built-in.a
@@ -105,7 +91,6 @@ CONFIG_COMMON_CLK_ZX279133=y
   AR      drivers/media/platform/aspeed/built-in.a
   AR      drivers/media/platform/atmel/built-in.a
   AR      drivers/media/platform/broadcom/built-in.a
-  CC      net/mac80211/spectmgmt.o
   AR      drivers/media/platform/cadence/built-in.a
   AR      drivers/media/platform/chips-media/coda/built-in.a
   AR      drivers/media/platform/chips-media/wave5/built-in.a
@@ -120,6 +105,7 @@ CONFIG_COMMON_CLK_ZX279133=y
   AR      drivers/media/platform/mediatek/vcodec/common/built-in.a
   AR      drivers/media/platform/mediatek/vcodec/encoder/built-in.a
   AR      drivers/media/platform/mediatek/vcodec/decoder/built-in.a
+  CC      drivers/usb/chipidea/ci_hdrc_usb2.o
   AR      drivers/media/platform/mediatek/vcodec/built-in.a
   AR      drivers/media/platform/mediatek/vpu/built-in.a
   AR      drivers/media/platform/mediatek/mdp3/built-in.a
@@ -161,7 +147,6 @@ CONFIG_COMMON_CLK_ZX279133=y
   AR      drivers/media/platform/st/sti/delta/built-in.a
   AR      drivers/media/platform/st/sti/hva/built-in.a
   AR      drivers/media/platform/st/stm32/built-in.a
-  CC      drivers/usb/typec/retimer.o
   AR      drivers/media/platform/st/built-in.a
   AR      drivers/media/platform/sunxi/sun4i-csi/built-in.a
   AR      drivers/media/platform/sunxi/sun6i-csi/built-in.a
@@ -189,6 +174,7 @@ CONFIG_COMMON_CLK_ZX279133=y
   AR      drivers/media/pci/pluto2/built-in.a
   AR      drivers/media/pci/dm1105/built-in.a
   AR      drivers/media/pci/pt1/built-in.a
+  CC      drivers/usb/chipidea/ci_hdrc_msm.o
   AR      drivers/media/pci/pt3/built-in.a
   AR      drivers/media/pci/mantis/built-in.a
   AR      drivers/media/pci/ngene/built-in.a
@@ -205,6 +191,7 @@ CONFIG_COMMON_CLK_ZX279133=y
   AR      drivers/media/usb/dvb-usb-v2/built-in.a
   AR      drivers/media/usb/s2255/built-in.a
   AR      drivers/media/usb/siano/built-in.a
+  CC      drivers/usb/typec/tcpm/tcpci.o
   AR      drivers/media/usb/ttusb-budget/built-in.a
   AR      drivers/media/usb/ttusb-dec/built-in.a
   AR      drivers/media/usb/built-in.a
@@ -214,124 +201,140 @@ CONFIG_COMMON_CLK_ZX279133=y
   AR      drivers/media/spi/built-in.a
   AR      drivers/media/test-drivers/built-in.a
   AR      drivers/media/built-in.a
-  CC      net/devres.o
-  CC      drivers/usb/typec/mode_selection.o
-  CC      net/mac80211/tx.o
-  CC      net/mptcp/crypto.o
-  AR      drivers/usb/typec/built-in.a
-  CC      drivers/usb/roles/class.o
-  CC      net/socket.o
-  AR      drivers/usb/roles/built-in.a
-  AR      drivers/usb/built-in.a
+  CC      net/mptcp/protocol.o
+  CC      drivers/usb/chipidea/ci_hdrc_npcm.o
+  AR      drivers/usb/typec/tcpm/built-in.a
+  AR      drivers/usb/typec/mux/built-in.a
+  CC      drivers/usb/typec/class.o
+  CC      drivers/usb/chipidea/ci_hdrc_pci.o
+  CC      net/mac80211/key.o
+  CC      drivers/usb/chipidea/usbmisc_imx.o
+  CC      drivers/usb/typec/mux.o
+  CC      drivers/usb/chipidea/ci_hdrc_imx.o
+  CC      drivers/usb/typec/bus.o
+  CC      net/mac80211/util.o
+  CC      net/mptcp/subflow.o
+  CC      drivers/usb/typec/pd.o
+  CC      drivers/usb/chipidea/ci_hdrc_tegra.o
+  CC      drivers/usb/typec/retimer.o
+  AR      drivers/usb/chipidea/built-in.a
   AR      drivers/pps/clients/built-in.a
   CC      drivers/pps/pps.o
-  CC      net/mptcp/ctrl.o
+  CC      drivers/usb/typec/mode_selection.o
+  AR      drivers/usb/typec/built-in.a
+  CC      drivers/usb/roles/class.o
   CC      drivers/pps/kapi.o
+  CC      net/mptcp/options.o
+  AR      drivers/usb/roles/built-in.a
+  AR      drivers/usb/built-in.a
   CC      drivers/pps/sysfs.o
-  CC      net/mptcp/pm.o
+  CC      net/devres.o
+  CC      net/mac80211/parse.o
   AR      drivers/pps/built-in.a
   CC      drivers/ptp/ptp_clock.o
-  CC      net/mac80211/key.o
-  CC      net/compat.o
-  CC      drivers/ptp/ptp_chardev.o
-  CC      net/mptcp/diag.o
-  CC      net/mac80211/util.o
-  CC      drivers/ptp/ptp_sysfs.o
+  CC      net/mptcp/token.o
   AR      drivers/power/reset/built-in.a
   CC      drivers/power/sequencing/core.o
-  CC      net/mptcp/mib.o
-  CC      drivers/ptp/ptp_vclock.o
+  CC      drivers/ptp/ptp_chardev.o
+  CC      net/mptcp/crypto.o
+  CC      net/mac80211/wme.o
   AR      drivers/power/sequencing/built-in.a
   CC      drivers/power/supply/power_supply_core.o
-  CC      net/mptcp/pm_netlink.o
+  CC      drivers/ptp/ptp_sysfs.o
+  CC      net/mptcp/ctrl.o
+  CC      drivers/power/supply/power_supply_sysfs.o
+  CC      net/mac80211/chan.o
+  CC      drivers/ptp/ptp_vclock.o
+  CC      drivers/power/supply/power_supply_hwmon.o
   CC      drivers/ptp/ptp_kvm_arm.o
   CC      drivers/ptp/ptp_kvm_common.o
-  CC      drivers/power/supply/power_supply_sysfs.o
-  CC      drivers/power/supply/power_supply_hwmon.o
-  CC      net/mptcp/sockopt.o
-  CC      drivers/ptp/ptp_vmclock.o
-  CC      net/mac80211/parse.o
   AR      drivers/power/supply/built-in.a
   AR      drivers/power/built-in.a
-  CC      net/sysctl_net.o
+  CC      net/socket.o
+  CC      net/mptcp/pm.o
+  CC      drivers/ptp/ptp_vmclock.o
+  CC      net/mac80211/ap.o
   AR      drivers/ptp/built-in.a
   CC      drivers/hwmon/hwmon.o
-  CC      net/mptcp/pm_userspace.o
-  CC      net/mac80211/wme.o
+  CC      net/mptcp/diag.o
   AR      drivers/thermal/broadcom/built-in.a
   AR      drivers/thermal/renesas/built-in.a
   AR      drivers/thermal/samsung/built-in.a
   AR      drivers/thermal/intel/built-in.a
   AR      drivers/thermal/st/built-in.a
+  CC      net/mac80211/trace.o
   AR      drivers/thermal/qcom/built-in.a
   AR      drivers/thermal/tegra/built-in.a
   AR      drivers/thermal/mediatek/built-in.a
   AR      drivers/thermal/spacemit/built-in.a
   CC      drivers/thermal/thermal_core.o
+  CC      net/mptcp/mib.o
   CC      drivers/hwmon/tmi7604-pse.o
-  CC      net/mptcp/fastopen.o
-  CC      net/mac80211/chan.o
+  CC      net/mptcp/pm_netlink.o
   CC      drivers/hwmon/zx279133-pvt.o
   CC      drivers/thermal/thermal_sysfs.o
   AR      drivers/hwmon/built-in.a
-  CC      net/mac80211/ap.o
-  CC      net/mptcp/sched.o
   CC      drivers/thermal/thermal_trip.o
+  CC      net/mac80211/mlme.o
   CC      drivers/thermal/thermal_helpers.o
-  CC      drivers/opp/core.o
-  CC      net/mac80211/trace.o
-  CC      net/mptcp/mptcp_pm_gen.o
+  CC      net/mptcp/sockopt.o
   CC      drivers/thermal/thermal_thresholds.o
   CC      drivers/thermal/thermal_hwmon.o
-  CC      net/mptcp/pm_kernel.o
   CC      drivers/thermal/thermal_of.o
-  CC      drivers/opp/cpu.o
+  CC      net/mptcp/pm_userspace.o
   CC      drivers/thermal/gov_step_wise.o
-  CC      drivers/opp/of.o
   AR      drivers/thermal/built-in.a
-  CC      drivers/cpufreq/cpufreq.o
-  CC      net/mptcp/syncookies.o
+  CC      drivers/opp/core.o
+  CC      net/mptcp/fastopen.o
+  CC      drivers/opp/cpu.o
+  CC      net/mptcp/sched.o
+  CC      net/compat.o
+  CC      drivers/opp/of.o
+  CC      net/mac80211/tdls.o
+  CC      net/mptcp/mptcp_pm_gen.o
   AR      drivers/opp/built-in.a
-  CC      net/mac80211/mlme.o
-  CC      net/mptcp/mptcp_diag.o
-  CC      drivers/cpufreq/freq_table.o
-  CC      drivers/cpufreq/cpufreq_stats.o
-  AR      net/mptcp/built-in.a
+  CC      drivers/cpufreq/cpufreq.o
   CC      drivers/cpuidle/governors/ladder.o
-  CC      drivers/cpufreq/cpufreq_performance.o
   CC      drivers/cpuidle/governors/menu.o
-  CC      drivers/cpufreq/cpufreq_userspace.o
+  CC      net/mptcp/pm_kernel.o
+  CC      net/mac80211/ocb.o
   AR      drivers/cpuidle/governors/built-in.a
   CC      drivers/cpuidle/cpuidle.o
-  CC      drivers/cpufreq/cpufreq_governor_attr_set.o
-  CC      drivers/cpufreq/cpufreq-dt.o
-  CC      drivers/mmc/core/core.o
+  CC      drivers/cpufreq/freq_table.o
   CC      drivers/cpuidle/driver.o
+  CC      net/mptcp/syncookies.o
+  CC      net/mac80211/airtime.o
+  CC      drivers/cpufreq/cpufreq_stats.o
   CC      drivers/cpuidle/governor.o
-  CC      drivers/cpufreq/cpufreq-dt-platdev.o
+  CC      drivers/cpufreq/cpufreq_performance.o
   CC      drivers/cpuidle/sysfs.o
-  AR      drivers/cpufreq/built-in.a
-  CC      drivers/mmc/host/mmci.o
-  CC      net/mac80211/tdls.o
-  CC      drivers/mmc/core/bus.o
+  CC      net/mptcp/mptcp_diag.o
+  CC      drivers/cpufreq/cpufreq_userspace.o
   CC      drivers/cpuidle/dt_idle_states.o
+  CC      drivers/cpufreq/cpufreq_governor_attr_set.o
   CC      drivers/cpuidle/dt_idle_genpd.o
+  CC      drivers/cpufreq/cpufreq-dt.o
+  AR      net/mptcp/built-in.a
+  CC      drivers/mmc/core/core.o
+  CC      net/mac80211/eht.o
+  CC      drivers/cpuidle/cpuidle-psci.o
+  CC      drivers/cpufreq/cpufreq-dt-platdev.o
+  AR      drivers/cpufreq/built-in.a
+  CC      net/sysctl_net.o
+  CC      drivers/cpuidle/cpuidle-psci-domain.o
+  CC      net/mac80211/uhr.o
+  CC      drivers/mmc/core/bus.o
+  AR      drivers/cpuidle/built-in.a
+  CC      drivers/mmc/host/mmci.o
+  AR      drivers/ufs/built-in.a
+  CC      net/mac80211/nan.o
   CC      drivers/mmc/core/host.o
   CC      drivers/mmc/host/mmci_stm32_sdmmc.o
-  CC      drivers/cpuidle/cpuidle-psci.o
-  CC      net/mac80211/ocb.o
-  CC      drivers/mmc/core/mmc.o
-  CC      drivers/mmc/host/sdhci.o
-  CC      drivers/cpuidle/cpuidle-psci-domain.o
-  AR      drivers/cpuidle/built-in.a
-  AR      drivers/ufs/built-in.a
-  CC      net/mac80211/airtime.o
-  CC      drivers/mmc/core/mmc_ops.o
-  CC      drivers/mmc/host/sdhci-uhs2.o
-  CC      drivers/mmc/core/sd.o
   AR      drivers/firmware/arm_ffa/built-in.a
   CC      drivers/firmware/arm_rmm/rsi.o
-  CC      drivers/mmc/host/sdhci-pci-core.o
+  CC      drivers/mmc/host/sdhci.o
+  CC      drivers/mmc/core/mmc.o
+  CC      net/mac80211/pm.o
   AR      drivers/firmware/arm_rmm/built-in.a
   AR      drivers/firmware/arm_scmi/built-in.a
   AR      drivers/firmware/broadcom/built-in.a
@@ -340,44 +343,20 @@ CONFIG_COMMON_CLK_ZX279133=y
   AR      drivers/firmware/meson/built-in.a
   AR      drivers/firmware/microchip/built-in.a
   CC      drivers/firmware/efi/libstub/alignedmem.o
-  CC      drivers/mmc/core/sd_ops.o
-  CC      net/mac80211/eht.o
   CC      drivers/firmware/efi/libstub/arm64-stub.o
-  CC      drivers/mmc/host/sdhci-pci-o2micro.o
-  CC      drivers/mmc/core/sdio.o
-  CC      drivers/firmware/efi/libstub/arm64.o
-  CC      net/mac80211/uhr.o
-  CC      drivers/mmc/host/sdhci-pci-arasan.o
-  CC      drivers/mmc/core/sdio_ops.o
-  CC      drivers/firmware/efi/libstub/bli.o
-  CC      drivers/mmc/host/sdhci-pci-dwc-mshc.o
-  CC      net/mac80211/nan.o
-  CC      drivers/mmc/core/sdio_bus.o
-  CC      drivers/firmware/efi/libstub/efi-stub-entry.o
-  CC      drivers/mmc/host/sdhci-pci-gli.o
-  CC      drivers/firmware/efi/libstub/efi-stub-helper.o
-  CC      drivers/mmc/core/sdio_cis.o
-  CC      net/mac80211/pm.o
-  CC      drivers/firmware/efi/libstub/efi-stub.o
-  CC      drivers/mmc/core/sdio_io.o
-  CC      drivers/mmc/host/dw_mmc.o
-  CC      drivers/firmware/efi/libstub/fdt.o
-  CC      drivers/mmc/core/sdio_irq.o
+  CC      drivers/mmc/core/mmc_ops.o
   CC      net/mac80211/rc80211_minstrel_ht.o
-  CC      drivers/firmware/efi/libstub/file.o
-  CC      drivers/mmc/core/sd_uhs2.o
-  CC      drivers/mmc/host/dw_mmc-pltfm.o
-  CC      drivers/firmware/efi/libstub/gop.o
-  CC      drivers/mmc/core/slot-gpio.o
-  CC      drivers/mmc/host/sdhci-pltfm.o
-  CC      drivers/firmware/efi/libstub/intrinsics.o
-  CC      drivers/mmc/core/regulator.o
+  CC      drivers/firmware/efi/libstub/arm64.o
+  CC      drivers/mmc/core/sd.o
+  CC      drivers/mmc/host/sdhci-uhs2.o
+  CC      drivers/firmware/efi/libstub/bli.o
+  CC      drivers/firmware/efi/libstub/efi-stub-entry.o
+  CC      drivers/mmc/core/sd_ops.o
+  CC      drivers/mmc/host/sdhci-pci-core.o
   CC      net/mac80211/wbrf.o
-  CC      drivers/mmc/host/sdhci-cadence-core.o
-  CC      drivers/firmware/efi/libstub/kaslr.o
-  CC      drivers/mmc/core/pwrseq.o
-  CC      drivers/mmc/host/sdhci-cadence-phy-v6.o
-  CC      drivers/firmware/efi/libstub/lib-cmdline.o
+  CC      drivers/firmware/efi/libstub/efi-stub-helper.o
+  CC      drivers/mmc/core/sdio.o
+  CC      drivers/firmware/efi/libstub/efi-stub.o
   AR      net/mac80211/built-in.a
   AR      net/built-in.a
   AR      drivers/crypto/stm32/built-in.a
@@ -386,77 +365,93 @@ CONFIG_COMMON_CLK_ZX279133=y
   AR      drivers/crypto/xilinx/built-in.a
   AR      drivers/crypto/hisilicon/built-in.a
   AR      drivers/crypto/intel/keembay/built-in.a
-  CC      drivers/firmware/efi/libstub/lib-ctype.o
   AR      drivers/crypto/intel/ixp4xx/built-in.a
   AR      drivers/crypto/intel/built-in.a
   AR      drivers/crypto/starfive/built-in.a
-  CC      drivers/firmware/efi/libstub/lib-fdt.o
   AR      drivers/crypto/cavium/built-in.a
   AR      drivers/crypto/ti/built-in.a
   CC      drivers/crypto/zte/zx279133-ipsec.o
+  CC      drivers/mmc/host/sdhci-pci-o2micro.o
+  CC      drivers/mmc/core/sdio_ops.o
+  CC      drivers/firmware/efi/libstub/fdt.o
+  CC      drivers/mmc/host/sdhci-pci-arasan.o
+  CC      drivers/mmc/core/sdio_bus.o
+  CC      drivers/firmware/efi/libstub/file.o
+  CC      drivers/mmc/host/sdhci-pci-dwc-mshc.o
+  CC      drivers/mmc/core/sdio_cis.o
+  CC      drivers/firmware/efi/libstub/gop.o
+  CC      drivers/mmc/host/sdhci-pci-gli.o
+  CC      drivers/mmc/core/sdio_io.o
+  CC      drivers/firmware/efi/libstub/intrinsics.o
+  CC      drivers/mmc/core/sdio_irq.o
+  CC      drivers/firmware/efi/libstub/kaslr.o
+  CC      drivers/mmc/host/dw_mmc.o
+  CC      drivers/firmware/efi/libstub/lib-cmdline.o
+  CC      drivers/mmc/core/sd_uhs2.o
+  CC      drivers/firmware/efi/libstub/lib-ctype.o
+  CC      drivers/firmware/efi/libstub/lib-fdt.o
   CC      drivers/firmware/efi/libstub/lib-fdt_empty_tree.o
-  CC      drivers/mmc/core/pwrseq_simple.o
   CC      drivers/firmware/efi/libstub/lib-fdt_ro.o
   CC      drivers/firmware/efi/libstub/lib-fdt_rw.o
-  CC      drivers/firmware/efi/libstub/lib-fdt_sw.o
-  CC      drivers/mmc/host/cqhci-core.o
-  CC      drivers/firmware/efi/libstub/lib-fdt_wip.o
-  CC      drivers/firmware/efi/libstub/lib-ucs2_string.o
-  CC      drivers/mmc/core/pwrseq_emmc.o
-  CC      drivers/firmware/efi/libstub/mem.o
-  CC      drivers/mmc/core/block.o
-  AR      drivers/mmc/host/built-in.a
-  CC      drivers/clocksource/timer-of.o
-  CC      drivers/firmware/efi/libstub/pci.o
-  CC      drivers/clocksource/timer-probe.o
-  CC      drivers/firmware/efi/libstub/primary_display.o
-  CC      drivers/clocksource/mmio.o
-  CC      drivers/mmc/core/queue.o
-  CC      drivers/clocksource/arm_arch_timer.o
-  CC      drivers/firmware/efi/libstub/printk.o
-  AR      drivers/mmc/core/built-in.a
-  AR      drivers/mmc/built-in.a
-  AR      drivers/firmware/imx/built-in.a
-  CC      drivers/firmware/efi/efi.o
-  CC      drivers/firmware/efi/libstub/random.o
-  CC      drivers/clocksource/arm_arch_timer_mmio.o
   AR      drivers/crypto/zte/built-in.a
   AR      drivers/crypto/built-in.a
-  CC      drivers/firmware/psci/psci.o
-  CC      drivers/firmware/efi/libstub/randomalloc.o
+  CC      drivers/firmware/efi/efi.o
+  CC      drivers/firmware/efi/libstub/lib-fdt_sw.o
+  CC      drivers/mmc/core/slot-gpio.o
+  CC      drivers/firmware/efi/libstub/lib-fdt_wip.o
+  CC      drivers/firmware/efi/libstub/lib-ucs2_string.o
+  CC      drivers/mmc/host/dw_mmc-pltfm.o
+  CC      drivers/firmware/efi/libstub/mem.o
+  CC      drivers/mmc/core/regulator.o
+  AR      drivers/firmware/imx/built-in.a
+  CC      drivers/clocksource/timer-of.o
+  CC      drivers/firmware/efi/libstub/pci.o
+  CC      drivers/mmc/host/sdhci-pltfm.o
+  CC      drivers/clocksource/timer-probe.o
+  CC      drivers/mmc/core/pwrseq.o
+  CC      drivers/clocksource/mmio.o
+  CC      drivers/firmware/efi/libstub/primary_display.o
+  CC      drivers/mmc/host/sdhci-cadence-core.o
+  CC      drivers/mmc/core/pwrseq_simple.o
+  CC      drivers/clocksource/arm_arch_timer.o
+  CC      drivers/firmware/efi/libstub/printk.o
+  CC      drivers/mmc/core/pwrseq_emmc.o
+  CC      drivers/mmc/host/sdhci-cadence-phy-v6.o
+  CC      drivers/clocksource/arm_arch_timer_mmio.o
+  CC      drivers/firmware/efi/libstub/random.o
+  CC      drivers/mmc/core/block.o
+  CC      drivers/mmc/host/cqhci-core.o
   CC      drivers/clocksource/timer-sp804.o
-  AR      drivers/firmware/qcom/built-in.a
-  CC      drivers/hid/usbhid/hid-core.o
-  CC      drivers/firmware/efi/libstub/secureboot.o
+  CC      drivers/firmware/efi/libstub/randomalloc.o
   CC      drivers/clocksource/dummy_timer.o
-  AR      drivers/firmware/psci/built-in.a
+  CC      drivers/firmware/efi/libstub/secureboot.o
+  AR      drivers/mmc/host/built-in.a
   CC      drivers/firmware/efi/vars.o
   AR      drivers/clocksource/built-in.a
-  AR      drivers/firmware/samsung/built-in.a
+  CC      drivers/firmware/psci/psci.o
+  CC      drivers/mmc/core/queue.o
   CC      drivers/firmware/efi/libstub/skip_spaces.o
-  CC      drivers/hid/hid-core.o
   CC      drivers/firmware/efi/libstub/smbios.o
-  CC      drivers/of/base.o
-  AR      drivers/hid/usbhid/built-in.a
-  CC      drivers/firmware/smccc/bus.o
+  CC      drivers/hid/usbhid/hid-core.o
+  AR      drivers/firmware/psci/built-in.a
   CC      drivers/firmware/efi/libstub/string.o
+  CC      drivers/of/base.o
+  AR      drivers/mmc/core/built-in.a
+  AR      drivers/mmc/built-in.a
+  CC      drivers/hid/hid-core.o
   CC      drivers/firmware/efi/libstub/systable.o
-  CC      drivers/firmware/smccc/smccc.o
-  CC      drivers/of/cpu.o
-  CC      drivers/firmware/smccc/kvm_guest.o
   CC      drivers/firmware/efi/libstub/tpm.o
-  CC      drivers/hid/hid-input.o
-  CC      drivers/of/device.o
-  CC      drivers/firmware/smccc/soc_id.o
-  CC      drivers/firmware/efi/libstub/vsprintf.o
-  CC      drivers/of/module.o
-  AR      drivers/firmware/smccc/built-in.a
-  AR      drivers/firmware/tegra/built-in.a
+  AR      drivers/hid/usbhid/built-in.a
+  CC      drivers/firmware/efi/reboot.o
+  CC      drivers/of/cpu.o
+  AR      drivers/firmware/qcom/built-in.a
   AR      drivers/platform/surface/built-in.a
   AR      drivers/platform/arm64/built-in.a
   AR      drivers/platform/built-in.a
-  CC      drivers/firmware/efi/reboot.o
-  CC      drivers/of/platform.o
+  CC      drivers/firmware/efi/libstub/vsprintf.o
+  CC      drivers/hid/hid-input.o
+  CC      drivers/of/device.o
+  CC      drivers/firmware/efi/memattr.o
   STUBCPY drivers/firmware/efi/libstub/alignedmem.stub.o
   STUBCPY drivers/firmware/efi/libstub/arm64-stub.stub.o
   STUBCPY drivers/firmware/efi/libstub/arm64.stub.o
@@ -474,17 +469,16 @@ CONFIG_COMMON_CLK_ZX279133=y
   STUBCPY drivers/firmware/efi/libstub/lib-fdt.stub.o
   STUBCPY drivers/firmware/efi/libstub/lib-fdt_empty_tree.stub.o
   STUBCPY drivers/firmware/efi/libstub/lib-fdt_ro.stub.o
+  CC      drivers/of/module.o
+  CC      drivers/mailbox/mailbox.o
   STUBCPY drivers/firmware/efi/libstub/lib-fdt_rw.stub.o
   STUBCPY drivers/firmware/efi/libstub/lib-fdt_sw.stub.o
   STUBCPY drivers/firmware/efi/libstub/lib-fdt_wip.stub.o
-  CC      drivers/hid/hid-quirks.o
   STUBCPY drivers/firmware/efi/libstub/lib-ucs2_string.stub.o
   STUBCPY drivers/firmware/efi/libstub/mem.stub.o
   STUBCPY drivers/firmware/efi/libstub/pci.stub.o
   STUBCPY drivers/firmware/efi/libstub/primary_display.stub.o
   STUBCPY drivers/firmware/efi/libstub/printk.stub.o
-  AR      drivers/firmware/xilinx/built-in.a
-  CC      drivers/hid/hid-generic.o
   STUBCPY drivers/firmware/efi/libstub/random.stub.o
   STUBCPY drivers/firmware/efi/libstub/randomalloc.stub.o
   STUBCPY drivers/firmware/efi/libstub/secureboot.stub.o
@@ -495,59 +489,68 @@ CONFIG_COMMON_CLK_ZX279133=y
   STUBCPY drivers/firmware/efi/libstub/tpm.stub.o
   STUBCPY drivers/firmware/efi/libstub/vsprintf.stub.o
   AR      drivers/firmware/efi/libstub/lib.a
-  CC      drivers/firmware/efi/memattr.o
-  CC      drivers/of/property.o
-  CC      drivers/mailbox/mailbox.o
-  AR      drivers/hid/built-in.a
-  CC      drivers/firmware/arm_scpi.o
   CC      drivers/firmware/efi/tpm.o
+  CC      drivers/of/platform.o
+  CC      drivers/hid/hid-quirks.o
   AR      drivers/mailbox/built-in.a
-  CC      drivers/of/kobj.o
+  AR      drivers/firmware/samsung/built-in.a
+  CC      drivers/hid/hid-generic.o
   CC      drivers/firmware/efi/memmap.o
-  CC      drivers/of/fdt.o
+  CC      drivers/of/property.o
   AR      drivers/virt/vboxguest/built-in.a
   AR      drivers/virt/coco/built-in.a
   AR      drivers/virt/built-in.a
-  CC      drivers/firmware/efi/fdtparams.o
-  CC      drivers/firmware/dmi_scan.o
+  AR      drivers/hid/built-in.a
   CC      drivers/extcon/extcon.o
+  CC      drivers/firmware/smccc/bus.o
+  CC      drivers/firmware/efi/fdtparams.o
+  CC      drivers/firmware/smccc/smccc.o
   CC      drivers/firmware/efi/esrt.o
-  DTC     drivers/of/empty_root.dtb
-  CC      drivers/of/fdt_address.o
-  CC      drivers/perf/arm_pmu.o
   CC      drivers/extcon/devres.o
-  CC      drivers/of/address.o
-  CC      drivers/firmware/efi/runtime-wrappers.o
+  CC      drivers/firmware/smccc/kvm_guest.o
+  CC      drivers/of/kobj.o
   AR      drivers/extcon/built-in.a
-  CC      drivers/firmware/efi/efi-init.o
-  CC      drivers/perf/arm_pmu_platform.o
-  CC      drivers/firmware/dmi-id.o
-  CC      drivers/of/irq.o
-  CC      drivers/firmware/efi/arm-runtime.o
+  AR      drivers/firmware/tegra/built-in.a
+  CC      drivers/firmware/efi/runtime-wrappers.o
+  CC      drivers/firmware/smccc/soc_id.o
+  CC      drivers/of/fdt.o
+  CC      drivers/perf/arm_pmu.o
+  AR      drivers/firmware/smccc/built-in.a
   AR      drivers/ras/amd/atl/built-in.a
   CC      drivers/ras/ras.o
-  CC      drivers/perf/arm_pmuv3.o
-  CC      drivers/of/of_reserved_mem.o
-  CC      drivers/firmware/efi/earlycon.o
+  CC      drivers/firmware/efi/efi-init.o
+  DTC     drivers/of/empty_root.dtb
+  CC      drivers/of/fdt_address.o
+  CC      drivers/perf/arm_pmu_platform.o
+  CC      drivers/firmware/efi/arm-runtime.o
+  CC      drivers/of/address.o
   AR      drivers/ras/built-in.a
+  AR      drivers/firmware/xilinx/built-in.a
+  CC      drivers/perf/arm_pmuv3.o
   AR      drivers/hwtracing/intel_th/built-in.a
-  CC      drivers/perf/arm_brbe.o
-  CC      drivers/of/of_numa.o
+  CC      drivers/firmware/efi/earlycon.o
+  CC      drivers/of/irq.o
+  CC      drivers/firmware/arm_scpi.o
   AR      drivers/firmware/efi/built-in.a
-  AR      drivers/firmware/built-in.a
+  CC      drivers/perf/arm_brbe.o
+  CC      drivers/of/of_reserved_mem.o
   AR      drivers/android/built-in.a
-  CC      drivers/of/kexec.o
+  CC      drivers/firmware/dmi_scan.o
+  CC      drivers/of/of_numa.o
   CC      drivers/nvmem/layouts/fixed-layout.o
-  CC      drivers/interconnect/core.o
-  AR      drivers/nvmem/layouts/built-in.a
-  CC      drivers/nvmem/core.o
   AR      drivers/perf/built-in.a
-  AR      drivers/resctrl/built-in.a
-  WRAP    drivers/of/empty_root.dtb.S
+  CC      drivers/firmware/dmi-id.o
+  CC      drivers/of/kexec.o
+  CC      drivers/nvmem/core.o
+  AR      drivers/nvmem/layouts/built-in.a
+  CC      drivers/interconnect/core.o
+  AR      drivers/firmware/built-in.a
   CC      drivers/nvmem/layouts.o
+  WRAP    drivers/of/empty_root.dtb.S
   AS      drivers/of/empty_root.dtb.o
   AR      drivers/of/built-in.a
   CC      drivers/interconnect/bulk.o
+  AR      drivers/resctrl/built-in.a
   CC      drivers/interconnect/debugfs-client.o
   CC      drivers/nvmem/zx279133-efuse.o
   AR      drivers/interconnect/built-in.a
