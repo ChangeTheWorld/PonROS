@@ -57,9 +57,9 @@ static void kmsg(const char *msg)
 
 #define PERSIST "/mnt/persist"
 #define ROOTFS "/mnt/rootfs"
-#define STATE PERSIST "/ponros"
+#define STATE PERSIST "/onutik"
 #define RAM "/mnt/ram"
-#define STAGING RAM "/.ponros-tmp"
+#define STAGING RAM "/.onutik-tmp"
 #define PARTITION "/dev/ram0p2"
 
 static uint32_t gpt_crc(const uint8_t *data, size_t len)
@@ -190,6 +190,18 @@ static bool prepare_state(int disk)
 		kmsg("ros-preinit: UBIFS mount failed, using RAMBoot\n");
 		return false;
 	}
+	struct stat legacy;
+	if (lstat(STATE, &legacy)) {
+		if (errno != ENOENT)
+			goto migration_failed;
+		if (!lstat(PERSIST "/ponros", &legacy)) {
+			if (!S_ISDIR(legacy.st_mode) || rename(PERSIST "/ponros", STATE))
+				goto migration_failed;
+			kmsg("ros-preinit: migrated legacy /ponros state to /onutik\n");
+		} else if (errno != ENOENT) {
+			goto migration_failed;
+		}
+	}
 	restore_clock();
 	if (ensure_dir(STATE) || ensure_dir(STATE "/rw") || disk_identity(disk)) {
 		kmsg("ros-preinit: persistent directory or disk identity failed, using RAMBoot\n");
@@ -198,6 +210,11 @@ static bool prepare_state(int disk)
 	}
 	restore_mbr(disk);
 	return true;
+
+migration_failed:
+	kmsg("ros-preinit: persistent directory migration failed, using RAMBoot\n");
+	umount(PERSIST);
+	return false;
 }
 
 static int has_store(void)
@@ -214,7 +231,7 @@ static int has_store(void)
 	errno = 0;
 	while ((entry = readdir(dir)))
 		if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..") &&
-		    strncmp(entry->d_name, ".ponros-tmp", 11))
+		    strncmp(entry->d_name, ".onutik-tmp", 11))
 			break;
 	int result = entry ? 1 : (errno ? -1 : 0);
 	closedir(dir);
@@ -223,7 +240,7 @@ static int has_store(void)
 
 static int hydrate(void)
 {
-	static const char stub[] = "#!/bin/sh\nexec /flash/ponros/rc.local\n";
+	static const char stub[] = "#!/bin/sh\nexec /flash/onutik/rc.local\n";
 	char buf[128];
 	int existing = has_store();
 	if (existing < 0)
@@ -249,7 +266,7 @@ static int hydrate(void)
 	if (existing && unlink(STATE "/rw/REBOOT") && errno != ENOENT)
 		return -1;
 	/* Only allow writeback after successful hydration. */
-	if (atomic_write(RAM "/ponros/persist-ready", "", 0, 0600))
+	if (atomic_write(RAM "/onutik/persist-ready", "", 0, 0600))
 		return -1;
 	if (existing) {
 		snprintf(buf, sizeof(buf), "ros-preinit: persistent mode active (hydrated %d files from " VOLUME ")\n", files);
@@ -426,7 +443,7 @@ int main(int argc, char **argv, char **envp)
 	if (sys) {
 		int fw = open("/sys/module/firmware_class/parameters/path", O_WRONLY);
 		if (fw >= 0) {
-			static const char fw_path[] = "/flash/ponros/wifi/firmware";
+			static const char fw_path[] = "/flash/onutik/wifi/firmware";
 			ssize_t unused = write(fw, fw_path, sizeof(fw_path) - 1);
 			(void)unused;
 			close(fw);

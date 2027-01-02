@@ -18,9 +18,9 @@
 
 #define MOUNT "/ram/persist"
 #define SOURCE "/flash/rw"
-#define PIDFILE "/ram/ponros-persist-d.pid"
-#define CLOCK_FILE MOUNT "/ponros/clock.epoch"
-#define MBR_FILE MOUNT "/ponros/disk_mbr.bin"
+#define PIDFILE "/ram/onutik-persist-d.pid"
+#define CLOCK_FILE MOUNT "/onutik/clock.epoch"
+#define MBR_FILE MOUNT "/onutik/disk_mbr.bin"
 #define RAM_DISK "/dev/ram0"
 #define EVENTS (IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE | IN_ATTRIB)
 
@@ -142,7 +142,7 @@ static int flush_state(int volume, bool force_clock)
 		close(notify_fd);
 	notify_fd = next;
 	disk_watch = root_watch = -1;
-	int files = copy_tree(SOURCE, MOUNT "/ponros/rw", watch_dir);
+	int files = copy_tree(SOURCE, MOUNT "/onutik/rw", watch_dir);
 	uint8_t mbr[MBR_LICENSE_BYTES];
 	bool mbr_staged = false;
 	if (stage_mbr(mbr, &mbr_staged, last_mbr, has_last_mbr))
@@ -180,7 +180,7 @@ static long long now_ms(void)
 
 int main(void)
 {
-	if (!persistent() || ubi_volume_id(DATA_VOLUME) < 0 || access("/flash/ponros/persist-ready", F_OK))
+	if (!persistent() || ubi_volume_id(DATA_VOLUME) < 0 || access("/flash/onutik/persist-ready", F_OK))
 		return 0;
 	sigset_t mask;
 	sigemptyset(&mask);
@@ -192,8 +192,8 @@ int main(void)
 	int signals = signalfd(-1, &mask, SFD_CLOEXEC);
 	int pid = open(PIDFILE, O_WRONLY | O_CREAT | O_NOFOLLOW, 0644);
 	if (signals < 0 || pid < 0 || flock(pid, LOCK_EX | LOCK_NB) ||
-	    mount_state() || ensure_dir(MOUNT "/ponros") || ensure_dir(MOUNT "/ponros/rw")) {
-		perror("ponros-persist-d: startup");
+	    mount_state() || ensure_dir(MOUNT "/onutik") || ensure_dir(MOUNT "/onutik/rw")) {
+		perror("onutik-persist-d: startup");
 		return 1;
 	}
 	int volume = open(MOUNT, DIR_FLAGS);
@@ -240,14 +240,14 @@ int main(void)
 		first_dirty = -1;
 		int err = flush_state(volume, stop || urgent);
 		if (err)
-			perror("ponros-persist-d: sync");
+			perror("onutik-persist-d: sync");
 		if (stop) {
 			/* RouterOS writes the RAM disk marker after stopping us.
 			 * Firmware operations also stop us and need UBIFS mounted. */
 			if (!access("/ram/REBOOT", F_OK)) {
-				int marker = atomic_write(MOUNT "/ponros/rw/REBOOT", "", 0, 0600);
+				int marker = atomic_write(MOUNT "/onutik/rw/REBOOT", "", 0, 0600);
 				if (syncfs(volume) || marker) {
-					perror("ponros-persist-d: REBOOT");
+					perror("onutik-persist-d: REBOOT");
 					err = -1;
 				}
 			}

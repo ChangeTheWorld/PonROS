@@ -1,5 +1,5 @@
-# Shared default Wi-Fi configuration for all PonROS Wi-Fi devices.
-# Renames radios by band to 2.4G / 5G, configures default SSIDs PonROS / PonROS_5G
+# Shared default Wi-Fi configuration for all ONUTik Wi-Fi devices.
+# Renames radios by band to 2.4G / 5G, configures default SSIDs ONUTik / ONUTik_5G
 # with passphrase 12345678, and bridges them into the default LAN bridge.
 
 :local wifiWait 0
@@ -27,10 +27,10 @@
         :set count5g ($count5g + 1)
         :if ($count5g = 1) do={
             :set targetName "5G"
-            :set targetSsid "PonROS_5G"
+            :set targetSsid "ONUTik_5G"
         } else={
             :set targetName ("5G-" . $count5g)
-            :set targetSsid ("PonROS_5G-" . $count5g)
+            :set targetSsid ("ONUTik_5G-" . $count5g)
         }
         :if ($bands ~ "5ghz-be") do={
             :set targetBand "5ghz-be"
@@ -53,10 +53,10 @@
             :set count2g ($count2g + 1)
             :if ($count2g = 1) do={
                 :set targetName "2.4G"
-                :set targetSsid "PonROS"
+                :set targetSsid "ONUTik"
             } else={
                 :set targetName ("2.4G-" . $count2g)
-                :set targetSsid ("PonROS-" . $count2g)
+                :set targetSsid ("ONUTik-" . $count2g)
             }
             :if ($bands ~ "2ghz-be") do={
                 :set targetBand "2ghz-be"

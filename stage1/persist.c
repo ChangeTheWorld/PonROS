@@ -25,7 +25,8 @@ bool persistent(void)
 	if (getline(&line, &size, fp) > 0) {
 		const char *sep = " \t\n";
 		for (char *arg = strtok(line, sep); arg; arg = strtok(NULL, sep))
-			if (!strcmp(arg, "ponros.persist=1"))
+			if (!strcmp(arg, "onutik.persist=1") ||
+			    !strcmp(arg, "ponros.persist=1"))
 				enabled = true;
 	}
 	free(line);
@@ -91,7 +92,7 @@ static int write_all(int fd, const char *data, size_t len)
 int atomic_write(const char *path, const void *data, size_t len, mode_t mode)
 {
 	char tmp[PATH_MAX];
-	if (snprintf(tmp, sizeof(tmp), "%s.ponros-tmp", path) >= (int)sizeof(tmp))
+	if (snprintf(tmp, sizeof(tmp), "%s.onutik-tmp", path) >= (int)sizeof(tmp))
 		return -1;
 	unlink(tmp);
 	int fd = open(tmp, O_CREAT | O_EXCL | O_WRONLY, mode);
@@ -112,7 +113,7 @@ static bool dots(const char *name)
 
 bool excluded(const char *name, bool disk)
 {
-	return !strncmp(name, ".ponros-tmp", 11) || !strcmp(name, "tmp") ||
+	return !strncmp(name, ".onutik-tmp", 11) || !strcmp(name, "tmp") ||
 		!strcmp(name, "run") || !strcmp(name, "logs") ||
 		!strcmp(name, "autorun.scr") || (disk && !strcmp(name, "rc.local"));
 }
@@ -228,7 +229,7 @@ done:
 static int copy_leaf(int src, int dst, const char *name, struct stat *st, struct stat *old)
 {
 	/* A reserved sibling also works for NAME_MAX-length filenames. */
-	const char *tmp = ".ponros-tmp";
+	const char *tmp = ".onutik-tmp";
 	int changed;
 	unlinkat(dst, tmp, 0);
 	if (S_ISLNK(st->st_mode)) {
