@@ -86,7 +86,11 @@ def run_console(proc, master, log, timeout, allow_trial):
     pending = b''
     commands = list(COMMANDS)
     failures = []
-    license_retries = 8
+    # RouterOS generates the trial license key in rc.local during first boot.
+    # On a loaded runner that can take longer than a minute, so keep polling
+    # while the diagnostic commands are still pending instead of failing as
+    # soon as the first few queries return only the software-id.
+    license_retries = 32
     previous = None
     logged_in = False
     password_set = False

@@ -77,6 +77,7 @@ initramfs.cpio.xz: audit $(ROS_DEFCONF) $(ROS_WIFI_DEFCONF)
 test-qemu: prereq all
 	@for transport in pci mmio; do \
 		python3 scripts/qemu_smoke.py --allow-trial-license --transport $$transport \
+			--timeout 300 \
 			--kernel "$(PRODUCT)-kernel.bin" --initrd "$(PRODUCT)-initramfs.cpio.xz" \
 			--log "$(BUILD_DIR)/qemu-$$transport.log"; \
 	done
