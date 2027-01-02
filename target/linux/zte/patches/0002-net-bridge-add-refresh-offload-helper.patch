@@ -1,0 +1,69 @@
+From: PonROS SG350H port <noreply@localhost>
+Subject: [PATCH] net: bridge: provide br_fdb_refresh_offload_rcu for ZTE NNP
+
+The ZTE NNP direct-GE path added by OpenONU patch 406 calls
+br_fdb_refresh_offload_rcu().  OpenONU defines that helper in the Wi-Fi WOE
+patch (428), which is outside the cleanly-applying subset and is not needed
+for the Wi-Fi-less SG350H.  Carry the standalone bridge helper here so the
+base NNP driver builds.
+
+--- a/include/linux/if_bridge.h
++++ b/include/linux/if_bridge.h
+@@ -214,6 +214,8 @@
+ struct net_device *br_fdb_find_port(const struct net_device *br_dev,
+ 				    const unsigned char *addr,
+ 				    __u16 vid);
++bool br_fdb_refresh_offload_rcu(const struct net_device *br_dev,
++				const unsigned char *addr, __u16 vid);
+ void br_fdb_clear_offload(const struct net_device *dev, u16 vid);
+ bool br_port_flag_is_set(const struct net_device *dev, unsigned long flag);
+ bool br_port_has_fdb_rcu(const struct net_device *dev, const u8 *addr);
+@@ -229,6 +231,13 @@
+ 	return NULL;
+ }
+ 
++static inline bool
++br_fdb_refresh_offload_rcu(const struct net_device *br_dev,
++			   const unsigned char *addr, __u16 vid)
++{
++	return false;
++}
++
+ static inline void br_fdb_clear_offload(const struct net_device *dev, u16 vid)
+ {
+ }
+--- a/net/bridge/br_fdb.c
++++ b/net/bridge/br_fdb.c
+@@ -259,6 +259,32 @@
+ 	return dev;
+ }
+ EXPORT_SYMBOL_GPL(br_fdb_find_port);
++
++bool br_fdb_refresh_offload_rcu(const struct net_device *br_dev,
++				const unsigned char *addr, __u16 vid)
++{
++	struct net_bridge_fdb_entry *f;
++	struct net_bridge *br;
++	unsigned long now;
++
++	if (!br_dev || !addr || !netif_is_bridge_master(br_dev))
++		return false;
++
++	br = netdev_priv(br_dev);
++	if (!br_vlan_enabled(br_dev))
++		vid = 0;
++
++	f = br_fdb_find_rcu(br, addr, vid);
++	if (!f || test_bit(BR_FDB_LOCAL, &f->flags) ||
++	    test_bit(BR_FDB_STATIC, &f->flags) || !br_fdb_dst_port(f))
++		return false;
++
++	now = jiffies;
++	if (READ_ONCE(f->updated) != now)
++		WRITE_ONCE(f->updated, now);
++	return true;
++}
++EXPORT_SYMBOL_GPL(br_fdb_refresh_offload_rcu);
+ 
+ /* Only known unicast on a forwarding port may bypass the bridge. */
+ bool br_port_has_fdb_rcu(const struct net_device *dev, const u8 *addr)
