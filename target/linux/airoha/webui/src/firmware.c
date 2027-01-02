@@ -392,10 +392,12 @@ struct volume {
     counter blocks, data;
 };
 struct layout {
-    bool fip, factory, fit_written;
+    bool fip, factory, fit_written, split;
+    int kernel_mtd, ubi_mtd;
     counter leb, avail;
-    struct volume fit, root;
+    struct volume fit, root, rootfs;
 };
+static bool sysfs_number(const char *path, unsigned long *value);
 static bool attribute(int id, const char *key, char *buf, size_t cap) {
     char path[128];
     if (id < 0)
@@ -420,7 +422,8 @@ static bool number(int id, const char *key, counter *value) {
 }
 
 static bool scan(struct layout *l) {
-    *l = (struct layout){.fit.id = -1, .root.id = -1};
+    *l = (struct layout){.fit.id = -1, .root.id = -1, .rootfs.id = -1,
+                         .kernel_mtd = -1, .ubi_mtd = -1};
     if (!number(-1, "eraseblock_size", &l->leb) || !l->leb ||
         !number(-1, "avail_eraseblocks", &l->avail))
         return false;
@@ -444,6 +447,7 @@ static bool scan(struct layout *l) {
             l->factory = true;
         struct volume *v = !strcmp(name, "fit")           ? &l->fit
                            : !strcmp(name, "rootfs_data") ? &l->root
+                           : !strcmp(name, "rootfs")       ? &l->rootfs
                                                           : NULL;
         if (!v)
             continue;
@@ -455,6 +459,58 @@ static bool scan(struct layout *l) {
     }
     closedir(d);
     return ok;
+}
+
+static bool zte_board(void) {
+    char compatible[4096];
+    size_t len = read_text(DT "compatible", compatible, sizeof(compatible));
+    for (size_t at = 0; at < len; at += strlen(compatible + at) + 1)
+        if (!strncmp(compatible + at, "zte,", 4))
+            return true;
+    return false;
+}
+
+static bool mtd_partition(const char *wanted, int *number, unsigned long *flags) {
+    DIR *dir = opendir(SYSFS "class/mtd");
+    if (!dir)
+        return false;
+    bool found = false;
+    struct dirent *entry;
+    while ((entry = readdir(dir))) {
+        int id;
+        char extra, name[128], path[160];
+        if (sscanf(entry->d_name, "mtd%d%c", &id, &extra) != 1)
+            continue;
+        snprintf(path, sizeof(path), SYSFS "class/mtd/mtd%d/name", id);
+        if (!read_text(path, name, sizeof(name)))
+            continue;
+        name[strcspn(name, "\r\n")] = 0;
+        if (strcmp(name, wanted))
+            continue;
+        if (number)
+            *number = id;
+        if (flags) {
+            snprintf(path, sizeof(path), SYSFS "class/mtd/mtd%d/flags", id);
+            if (!sysfs_number(path, flags))
+                found = false;
+            else
+                found = true;
+        } else
+            found = true;
+        break;
+    }
+    closedir(dir);
+    return found;
+}
+
+static bool split_layout(struct layout *l) {
+    int kernel = -1, ubi = -1;
+    if (!mtd_partition("kernel", &kernel, NULL) || !mtd_partition("ubi", &ubi, NULL))
+        return false;
+    l->split = true;
+    l->kernel_mtd = kernel;
+    l->ubi_mtd = ubi;
+    return true;
 }
 
 static counter blocks(counter bytes, counter leb) { return (bytes + leb - 1) / leb; }
@@ -523,6 +579,38 @@ static const char *verify_split_tar(byte *data, struct fw_info *info, const char
     return ok ? NULL : "Invalid fwtool metadata";
 }
 
+static bool split_members(byte *data, size_t size, byte **kernel, size_t *kernel_len,
+                          byte **root, size_t *root_len) {
+    size_t pos = 0;
+    *kernel = *root = NULL;
+    *kernel_len = *root_len = 0;
+    while (pos + 512 <= size && data[pos]) {
+        byte *header = data + pos;
+        char name[101], size_text[13];
+        memcpy(name, header, 100);
+        name[100] = 0;
+        memcpy(size_text, header + 124, 12);
+        size_text[12] = 0;
+        char *end;
+        errno = 0;
+        unsigned long long member_size = strtoull(size_text, &end, 8);
+        if (errno || end == size_text || member_size > size - pos - 512)
+            return false;
+        pos += 512;
+        if (strstr(name, "/kernel") || !strcmp(name, "kernel")) {
+            *kernel = data + pos;
+            *kernel_len = member_size;
+        } else if (strstr(name, "/root") || !strcmp(name, "root")) {
+            *root = data + pos;
+            *root_len = member_size;
+        }
+        if (member_size > SIZE_MAX - 511 || pos > size - ((member_size + 511) & ~511ULL))
+            return false;
+        pos += (member_size + 511) & ~511ULL;
+    }
+    return *kernel && *root && *kernel_len && *root_len;
+}
+
 static const char *verify(byte *data, struct fw_info *info, const char *override) {
     size_t size = info->size;
     sha_hex(data, size, info->sha256);
@@ -585,10 +673,23 @@ static byte *inspect_snapshot(const char *path, const char *override, struct fw_
     info->valid = true;
     if (!info->compatible_match)
         info->error = "Image incompatible with this board";
-    if (scan(l)) {
+    bool have_layout = scan(l);
+    if (zte_board() || (!l->fip && !l->factory &&
+                        mtd_partition("kernel", NULL, NULL) && mtd_partition("ubi", NULL, NULL))) {
+        have_layout = split_layout(l);
+    }
+    if (have_layout && !l->split) {
         info->needs_resize = info->size > l->fit.blocks * l->leb;
         info->enough_space =
             total_blocks(l) >= blocks(info->size, l->leb) + blocks(16 * MIB, l->leb) + 8;
+    } else if (have_layout) {
+        byte *kernel, *root;
+        size_t kernel_size, root_size;
+        if (split_members(data, info->size, &kernel, &kernel_size, &root, &root_size)) {
+            info->needs_resize = l->rootfs.id < 0 || l->rootfs.blocks < blocks(root_size, l->leb);
+            info->enough_space = l->leb &&
+                l->avail + l->rootfs.blocks >= blocks(root_size, l->leb) + blocks(16 * MIB, l->leb);
+        }
     }
     return data;
 }
@@ -642,6 +743,19 @@ bool fw_read_only(void) {
          arg = strtok_r(NULL, " \t\r\n", &save)) {
         if (!strcmp(arg, "onutik.persist=0"))
             return true;
+    }
+    struct layout current;
+    bool single_ubi = scan(&current) && (current.fip || current.factory);
+    if (zte_board() || (!single_ubi && mtd_partition("kernel", NULL, NULL) &&
+                        mtd_partition("ubi", NULL, NULL))) {
+        unsigned long kernel_flags, ubi_flags;
+        int kernel, ubi;
+        if (!mtd_partition("kernel", &kernel, &kernel_flags) ||
+            !mtd_partition("ubi", &ubi, &ubi_flags) ||
+            !(kernel_flags & MTD_WRITEABLE) || !(ubi_flags & MTD_WRITEABLE) ||
+            access(SYSFS "class/ubi/ubi0", F_OK))
+            return true;
+        return false;
     }
     // Follow ubi0 to its backing partition. The bootloader is always protected.
     unsigned long mtd, flags, ro;
@@ -916,7 +1030,8 @@ const char *fw_reset(void) {
 
 static bool named(int id, const char *expected) {
     char name[160];
-    return id >= 0 && (!strcmp(expected, "fit") || !strcmp(expected, "rootfs_data")) &&
+    return id >= 0 && (!strcmp(expected, "fit") || !strcmp(expected, "rootfs") ||
+                       !strcmp(expected, "rootfs_data")) &&
            attribute(id, "name", name, sizeof(name)) && !strcmp(name, expected);
 }
 
@@ -941,20 +1056,21 @@ static bool ensure_device(int id, const char *name, char path[64], dev_t *dev) {
     return !lstat(path, &st) && S_ISCHR(st.st_mode) && st.st_rdev == *dev;
 }
 
-static int ubi_open(int id, int flags) {
+static int ubi_open_named(int id, const char *name, int flags) {
     char path[64];
     dev_t dev;
-    if (!ensure_device(id, id == -1 ? NULL : "fit", path, &dev))
+    if (!ensure_device(id, id == -1 ? NULL : name, path, &dev))
         return -1;
     struct stat st;
     int fd = open(path, flags | O_NOFOLLOW | O_CLOEXEC);
     if (fd >= 0 && (fstat(fd, &st) || !S_ISCHR(st.st_mode) || st.st_rdev != dev ||
-                    (id >= 0 && !named(id, "fit")))) {
+                    (id >= 0 && !named(id, name)))) {
         close(fd);
         return -1;
     }
     return fd;
 }
+static int ubi_open(int id, int flags) { return ubi_open_named(id, id == -1 ? NULL : "fit", flags); }
 
 static bool remove_volume(int fd, int id, const char *name) {
     return id == -1 || (named(id, name) && !ioctl(fd, UBI_IOCRMVOL, &id));
@@ -1113,6 +1229,237 @@ static const char *install(int fd, struct layout *l, struct fw_info *info, byte 
     return write_fit(l, data, info->size);
 }
 
+static int open_mtd_partition(int id, const char *expected, struct mtd_info_user *info) {
+    char path[64], text[64];
+    unsigned maj, min;
+    snprintf(path, sizeof(path), SYSFS "class/mtd/mtd%d/name", id);
+    if (!read_text(path, text, sizeof(text)))
+        return -1;
+    text[strcspn(text, "\r\n")] = 0;
+    if (strcmp(text, expected))
+        return -1;
+    snprintf(path, sizeof(path), SYSFS "class/mtd/mtd%d/dev", id);
+    if (!read_text(path, text, sizeof(text)) || sscanf(text, "%u:%u", &maj, &min) != 2)
+        return -1;
+    char device[64];
+    snprintf(device, sizeof(device), "/dev/mtd%d", id);
+    struct stat st;
+    dev_t dev = makedev(maj, min);
+    if (lstat(device, &st) && (errno != ENOENT || mknod(device, S_IFCHR | 0600, dev)))
+        return -1;
+    if (lstat(device, &st) || !S_ISCHR(st.st_mode) || st.st_rdev != dev)
+        return -1;
+    int fd = open(device, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0 || ioctl(fd, MEMGETINFO, info)) {
+        if (fd >= 0)
+            close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static const char *write_split_kernel(const struct layout *l, const byte *data, size_t size) {
+    struct mtd_info_user info;
+    int fd = open_mtd_partition(l->kernel_mtd, "kernel", &info);
+    if (fd < 0)
+        return "Cannot open kernel MTD";
+    if (!info.erasesize || !info.writesize || info.writesize > info.erasesize ||
+        info.erasesize % info.writesize) {
+        close(fd);
+        return "Invalid kernel MTD geometry";
+    }
+    size_t pos = 0;
+    unsigned good = 0;
+    byte *page = malloc(info.writesize);
+    if (!page) {
+        close(fd);
+        return "Out of memory";
+    }
+    const char *error = NULL;
+    for (uint64_t offset = 0; offset < info.size && pos < size; offset += info.erasesize) {
+        loff_t block = offset;
+        int bad = ioctl(fd, MEMGETBADBLOCK, &block);
+        if (bad < 0) {
+            error = "Cannot inspect kernel bad block";
+            break;
+        }
+        if (bad)
+            continue;
+        struct erase_info_user erase = {.start = offset, .length = info.erasesize};
+        if (ioctl(fd, MEMERASE, &erase)) {
+            error = "Cannot erase kernel block";
+            break;
+        }
+        good++;
+        size_t block_pos = 0;
+        while (pos < size && block_pos < info.erasesize) {
+            size_t n = size - pos;
+            if (n > info.writesize)
+                n = info.writesize;
+            memset(page, 0xff, info.writesize);
+            memcpy(page, data + pos, n);
+            if (pwrite(fd, page, info.writesize, offset + block_pos) !=
+                (ssize_t)info.writesize) {
+                error = "Cannot write kernel FIT";
+                break;
+            }
+            pos += n;
+            block_pos += info.writesize;
+        }
+        if (error)
+            break;
+    }
+    if (!error && pos != size)
+        error = "Kernel MTD has insufficient good blocks";
+    if (!error && fsync(fd))
+        error = "Cannot sync kernel MTD";
+    free(page);
+    close(fd);
+    (void)good;
+    return error;
+}
+
+static const char *verify_split_kernel(const struct layout *l, const byte *expected, size_t size) {
+    struct mtd_info_user info;
+    int fd = open_mtd_partition(l->kernel_mtd, "kernel", &info);
+    if (fd < 0)
+        return "Cannot open kernel MTD for readback";
+    byte *actual = malloc(size);
+    if (!actual) {
+        close(fd);
+        return "Out of memory";
+    }
+    size_t pos = 0;
+    const char *error = NULL;
+    for (uint64_t offset = 0; offset < info.size && pos < size; offset += info.erasesize) {
+        loff_t block = offset;
+        int bad = ioctl(fd, MEMGETBADBLOCK, &block);
+        if (bad < 0) {
+            error = "Cannot inspect kernel bad block";
+            break;
+        }
+        if (bad)
+            continue;
+        size_t n = size - pos;
+        if (n > info.erasesize)
+            n = info.erasesize;
+        if (pread(fd, actual + pos, n, offset) != (ssize_t)n) {
+            error = "Kernel MTD readback failed";
+            break;
+        }
+        pos += n;
+    }
+    if (!error && pos != size)
+        error = "Kernel MTD readback is short";
+    if (!error) {
+        char actual_hash[65], expected_hash[65];
+        sha_hex(actual, size, actual_hash);
+        sha_hex(expected, size, expected_hash);
+        if (strcasecmp(actual_hash, expected_hash))
+            error = "Kernel MTD readback SHA-256 mismatch";
+    }
+    free(actual);
+    close(fd);
+    return error;
+}
+
+static const char *update_split_rootfs(int fd, struct layout *l, const byte *root, size_t size,
+                                       bool keep) {
+    if (!l->leb || !l->avail)
+        return "Cannot inspect split UBI";
+    counter need = blocks(size, l->leb);
+    bool recreate = l->rootfs.id < 0 || l->rootfs.blocks < need;
+    if (recreate) {
+        counter free_after = l->avail + l->rootfs.blocks;
+        if (free_after < need + blocks(16 * MIB, l->leb))
+            return "Insufficient UBI space for rootfs_data";
+        if (l->rootfs.id >= 0 && !remove_volume(fd, l->rootfs.id, "rootfs"))
+            return "Cannot remove rootfs";
+        l->rootfs.id = create_volume(fd, "rootfs", need * l->leb);
+        if (l->rootfs.id < 0)
+            return "Cannot create rootfs";
+        l->rootfs.blocks = need;
+    }
+    int rootfd = ubi_open_named(l->rootfs.id, "rootfs", O_RDWR);
+    if (rootfd < 0)
+        return "Cannot open rootfs volume";
+    int64_t bytes = size;
+    bool ok = !ioctl(rootfd, UBI_IOCVOLUP, &bytes) && transfer(rootfd, (byte *)root, size, true) &&
+              !fsync(rootfd);
+    if (close(rootfd) || !ok)
+        return "UBI rootfs update failed";
+    rootfd = ubi_open_named(l->rootfs.id, "rootfs", O_RDONLY);
+    if (rootfd < 0)
+        return "UBI rootfs readback open failed";
+    byte *actual = malloc(size);
+    if (!actual || !transfer(rootfd, actual, size, false)) {
+        free(actual);
+        close(rootfd);
+        return "UBI rootfs readback failed";
+    }
+    char actual_hash[65], expected_hash[65];
+    sha_hex(actual, size, actual_hash);
+    sha_hex(root, size, expected_hash);
+    free(actual);
+    close(rootfd);
+    if (strcasecmp(actual_hash, expected_hash))
+        return "UBI rootfs readback SHA-256 mismatch";
+    (void)keep;
+    return NULL;
+}
+
+static const char *wipe_split_rootfs_data(int fd, struct layout *l) {
+    int state = mounted();
+    if (state < 0)
+        return "Unexpected persistence mount";
+    if (state == 1 && (umount(MOUNT) && umount2(MOUNT, MNT_DETACH)))
+        return "Cannot unmount persistent storage";
+    if (mounted() != 0)
+        return "Cannot confirm persistent storage unmounted";
+    if (l->root.id >= 0 && !remove_volume(fd, l->root.id, "rootfs_data"))
+        return "Cannot remove rootfs_data";
+    l->root.id = -1;
+    return NULL;
+}
+
+static const char *recreate_split_rootfs_data(int fd, struct layout *l) {
+    counter avail;
+    if (!number(-1, "avail_eraseblocks", &avail) || avail < blocks(16 * MIB, l->leb))
+        return "Insufficient UBI space for rootfs_data";
+    int id = create_volume(fd, "rootfs_data", avail * l->leb);
+    if (id < 0)
+        return "Cannot recreate rootfs_data";
+    l->root.id = id;
+    return NULL;
+}
+
+static const char *install_split(struct layout *l, bool keep, const byte *kernel, size_t kernel_size,
+                                 const byte *root,
+                                 size_t root_size, const char *dist) {
+    if (!l->split || l->kernel_mtd < 0 || l->ubi_mtd < 0)
+        return "Invalid Split-UBI layout";
+    int fd = ubi_open(-1, O_RDWR);
+    if (fd < 0)
+        return "Cannot open ubi0";
+    bool onutik = !strcasecmp(dist, "ONUTik");
+    if (!onutik)
+        keep = false;
+    const char *error = keep ? signal_persist(SIGUSR1, 2500, false)
+                             : signal_persist(SIGTERM, 3000, false);
+    if (!error && !keep)
+        error = wipe_split_rootfs_data(fd, l);
+    if (!error)
+        error = update_split_rootfs(fd, l, root, root_size, keep);
+    if (!error && !keep)
+        error = recreate_split_rootfs_data(fd, l);
+    if (!error)
+        error = write_split_kernel(l, kernel, kernel_size);
+    close(fd);
+    if (error)
+        return error;
+    return verify_split_kernel(l, kernel, kernel_size);
+}
+
 const char *fw_flash(const char *path, const char *expected, bool keep) {
     if (fw_read_only())
         return "Storage is read-only";
@@ -1122,11 +1469,21 @@ const char *fw_flash(const char *path, const char *expected, bool keep) {
     const char *error = info.error;
     if (!error && (!info.valid || !info.compatible_match || strcasecmp(info.sha256, expected)))
         error = "Image SHA-256 mismatch";
-    if (!error && (!l.fip || !l.factory))
+    if (!error && l.split) {
+        byte *kernel, *root;
+        size_t kernel_size, root_size;
+        if (!split_members(data, info.size, &kernel, &kernel_size, &root, &root_size))
+            error = "Missing sysupgrade-tar kernel or root member";
+        else if (kernel_size > (size_t)UINT_MAX || root_size > (size_t)UINT_MAX)
+            error = "Split-UBI member is too large";
+        else
+            error = install_split(&l, keep, kernel, kernel_size, root, root_size,
+                                  info.dist);
+    } else if (!error && (!l.fip || !l.factory))
         error = "Missing ubi0 fip or factory";
-    if (!error && !info.enough_space)
+    else if (!error && !info.enough_space)
         error = "Insufficient UBI space";
-    if (!error) {
+    if (!error && !l.split) {
         int fd = ubi_open(-1, O_RDWR);
         if (fd < 0)
             error = "Cannot open ubi0";
