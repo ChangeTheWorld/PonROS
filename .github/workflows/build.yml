@@ -65,4 +65,5 @@ jobs:
           path: |
             bin/targets/*/*/*-abi.log
             bin/targets/*/*/sha256sums
+            bin/targets/*/*/*-ramboot.itb
           if-no-files-found: error
