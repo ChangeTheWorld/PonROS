@@ -1,5 +1,7 @@
 # ONUTik
 
+Repository: https://github.com/Enceka/ONUTik  ·  Kernel: https://github.com/Enceka/kernel-onutik
+
 **English** | [简体中文](README.zh-CN.md)
 
 ONUTik pairs a **mainline Linux 7.4** kernel with **MikroTik RouterOS 7.25.3 (ARM64)** to produce single-file RAMBoot and persistent UBI/UBIFS FIT images for **Airoha AN7581** optical / Wi-Fi 6 gateways (plus QEMU ARM64).

@@ -1,5 +1,7 @@
 # ONUTik
 
+仓库：https://github.com/Enceka/ONUTik  ·  内核：https://github.com/Enceka/kernel-onutik
+
 [English](README.md) | **简体中文**
 
 ONUTik 将 **主线 Linux 7.4 内核** 与 **MikroTik RouterOS 7.25.3 (ARM64)** 结合，面向 **Airoha AN7581** 光猫/Wi-Fi 6 一体机（及 QEMU ARM64）构建单文件 RAMBoot 与 UBI/UBIFS 持久化 FIT 固件。

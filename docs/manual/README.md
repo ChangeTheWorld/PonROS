@@ -1,5 +1,7 @@
 # ONUTik 实用配置手册
 
+仓库：https://github.com/Enceka/ONUTik  ·  内核：https://github.com/Enceka/kernel-onutik
+
 本手册面向基于 Airoha AN7581（如 HG5585F-CT）运行 ONUTik 的日常网络配置，重点涵盖 PON 拨号、IPv6 与 PPE 硬件卸载以及 NAT 类型排查（NAT4 / NAT1）。
 
 > 硬件卸载前提：保持 RouterOS 软件 FastPath 关闭（`/ip/settings set allow-fast-path=no`），由内核 AN7581 PPE + WED/NPU 接管三层转发。
