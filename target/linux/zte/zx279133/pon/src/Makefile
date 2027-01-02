@@ -2,7 +2,7 @@
 OUT ?= .
 CC ?= aarch64-linux-gnu-gcc
 CFLAGS ?= -O2
-CPPFLAGS += -I$(CURDIR) -I$(KERNEL_SRC)/include -I$(KERNEL_SRC)/include/uapi -I$(KERNEL_SRC)/arch/arm64/include/uapi
+CPPFLAGS += -I$(CURDIR)/include -I$(CURDIR)
 CFLAGS += -std=gnu11 -DZTE_CORE_PON_STANDALONE -D_GNU_SOURCE -Wall -Wextra -Wno-cpp -ffunction-sections -fdata-sections
 LDFLAGS ?= -static -Wl,--gc-sections
 POND_OBJS := uci_cfg.o omci_mib.o omci_flow.o epon_oam.o main.o
