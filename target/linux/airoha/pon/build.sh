@@ -14,7 +14,7 @@ export CARGO_TARGET_DIR="$1/pon-cargo"
 target=aarch64-unknown-linux-musl
 mkdir -p "$out"/{bin,firmware/airoha/en7572}
 for pkg in airoha-ponctl airoha-pon-daemons; do
-    "${CARGO:-cargo}" build --locked --offline --release --target "$target" \
+    MAKEFLAGS= "${CARGO:-cargo}" build --locked --offline --release --target "$target" \
         --manifest-path "$base/src/$pkg/Cargo.toml"
 done
 install -m755 "$CARGO_TARGET_DIR/$target/release/"{ponctl,airoha-pond} "$out/bin/"
