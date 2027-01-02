@@ -42,14 +42,27 @@ jobs:
         run: |
           set -u
           cp -a /tmp/probe/openonu/target/linux/zte/files/. /tmp/probe/kernel/
+          mkdir -p /tmp/probe/kernel/firmware/zte/zx279133
+          cp /tmp/probe/openonu/package/firmware/zte/flies/zx279133-npu.bin \
+            /tmp/probe/kernel/firmware/zte/zx279133/mcode_intel.bin
           cd /tmp/probe/kernel
           : > /tmp/probe/failed.txt
+          : > /tmp/probe/skipped.txt
           applied=0
           failed=0
+          skipped=0
           total=0
+          skip="170-nvmem-sr1010-tags.patch 190-mtd-sr1010-spinand.patch 264-mtd-of-concat-driver.patch 265-mtd-ubi-auto-rootfs-ubiblock.patch 266-net-phy-skip-MMD30-for-RTL8221B-when-reading-C45-IDs.patch 300-netfilter-flowtable-lifecycle.patch 316-netfilter-client-conntrack-quota.patch 317-netfilter-flowtable-sqm-learn.patch 318-netfilter-l1-l2-funnel-tuning.patch 319-netfilter-flowtable-tunnel-offload.patch 369-net-bridge-export-fdb-replay-and-stp-rcu.patch 728-net-zx279133-rtl8221b-serdes-sopc-fix.patch 736-netfilter-flowtable-stacked-tunnel-gso-sqm.patch"
           for p in /tmp/probe/openonu/target/linux/zte/patches-7.4/*.patch; do
             total=$((total + 1))
             name=$(basename "$p")
+            case " $skip " in
+              *" $name "*)
+                skipped=$((skipped + 1))
+                echo "$name" >> /tmp/probe/skipped.txt
+                continue
+                ;;
+            esac
             if patch -p1 --forward --batch --no-backup-if-mismatch < "$p" > /tmp/probe/patch.out 2>&1; then
               applied=$((applied + 1))
             else
@@ -57,7 +70,7 @@ jobs:
               echo "$name" >> /tmp/probe/failed.txt
             fi
           done
-          echo "total=$total applied=$applied failed=$failed" | tee /tmp/probe/apply.txt
+          echo "total=$total applied=$applied skipped=$skipped unexpected_failed=$failed" | tee /tmp/probe/apply.txt
 
       - name: Configure and build kernel Image and SG350H DTB
         run: |
@@ -96,8 +109,12 @@ jobs:
             echo "- Base kernel: Enceka/kernel-onutik@6a8d1f0938d8a59763836833ca5e4c9eda288af7"
             echo "- ZTE patch source: OpenONU/OpenONU@aef5fc5599e4bac2e1719e279bd0cce956f18c8a"
             echo "- Patching: $(cat /tmp/probe/apply.txt)"
-            echo "- Patches needing manual resolution:"
-            sed 's/^/- /' /tmp/probe/failed.txt || true
+            echo "- Patches skipped (need manual resolution):"
+            sed 's/^/- /' /tmp/probe/skipped.txt || true
+            if [ -s /tmp/probe/failed.txt ]; then
+              echo "- Unexpected failures among previously clean patches:"
+              sed 's/^/- /' /tmp/probe/failed.txt
+            fi
             echo "- Build exit code: $rc"
             if [ "$rc" -eq 0 ]; then
               echo "- Result: **Image and zx279133-star-sg350h.dtb built successfully**"
