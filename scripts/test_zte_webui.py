@@ -10,6 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "target/linux/airoha/webui/src"
 HARNESS = r'''
+#define main daemon_main
 #include "npu-webui-d.c"
 #undef main
 int main(int argc, char **argv) {
