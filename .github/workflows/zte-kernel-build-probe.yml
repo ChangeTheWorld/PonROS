@@ -1,0 +1,124 @@
+name: ZTE 7.4 kernel build probe
+
+on:
+  push:
+    branches: [port/star-sg350h]
+    paths:
+      - .github/workflows/zte-kernel-build-probe.yml
+
+permissions:
+  contents: write
+
+jobs:
+  build-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arm64 kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev libncurses-dev \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross \
+            python3 python3-pyelftools rsync cpio kmod device-tree-compiler dwarves
+
+      - name: Fetch OpenONU ZTE target and RouterOS kernel base
+        run: |
+          set -e
+          mkdir -p /tmp/probe
+          git init -q /tmp/probe/openonu
+          git -C /tmp/probe/openonu remote add origin https://github.com/OpenONU/OpenONU.git
+          git -C /tmp/probe/openonu fetch --depth 1 origin aef5fc5599e4bac2e1719e279bd0cce956f18c8a
+          git -C /tmp/probe/openonu checkout -q FETCH_HEAD
+
+          git init -q /tmp/probe/kernel
+          git -C /tmp/probe/kernel remote add origin https://github.com/Enceka/kernel-onutik.git
+          git -C /tmp/probe/kernel fetch --depth 1 origin 6a8d1f0938d8a59763836833ca5e4c9eda288af7
+          git -C /tmp/probe/kernel checkout -q FETCH_HEAD
+
+      - name: Apply ZTE 7.4 patches and copy SG350H DTS files
+        run: |
+          set -u
+          cp -a /tmp/probe/openonu/target/linux/zte/files/. /tmp/probe/kernel/
+          cd /tmp/probe/kernel
+          : > /tmp/probe/failed.txt
+          applied=0
+          failed=0
+          total=0
+          for p in /tmp/probe/openonu/target/linux/zte/patches-7.4/*.patch; do
+            total=$((total + 1))
+            name=$(basename "$p")
+            if patch -p1 --forward --batch --no-backup-if-mismatch < "$p" > /tmp/probe/patch.out 2>&1; then
+              applied=$((applied + 1))
+            else
+              failed=$((failed + 1))
+              echo "$name" >> /tmp/probe/failed.txt
+            fi
+          done
+          echo "total=$total applied=$applied failed=$failed" | tee /tmp/probe/apply.txt
+
+      - name: Configure and build kernel Image and SG350H DTB
+        run: |
+          set +e
+          cd /tmp/probe/kernel
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          mkdir -p /tmp/probe/build
+          make O=/tmp/probe/build qemu_ros_defconfig > /tmp/probe/build.log 2>&1
+          rc=$?
+          if [ $rc -eq 0 ]; then
+            scripts/kconfig/merge_config.sh -m -O /tmp/probe/build \
+              /tmp/probe/build/.config \
+              /tmp/probe/openonu/target/linux/zte/zx279133/config-7.4 >> /tmp/probe/build.log 2>&1
+            rc=$?
+          fi
+          if [ $rc -eq 0 ]; then
+            echo 'CONFIG_ROUTEROS_COMPAT=y' >> /tmp/probe/build/.config
+            make O=/tmp/probe/build olddefconfig >> /tmp/probe/build.log 2>&1
+            rc=$?
+          fi
+          if [ $rc -eq 0 ]; then
+            grep -E 'CONFIG_(ROUTEROS_COMPAT|ARCH_ZTE|COMMON_CLK_ZX279133|PINCTRL_ZX279133|SERIAL_|MTD_)' /tmp/probe/build/.config > /tmp/probe/config-check.txt 2>&1
+            make O=/tmp/probe/build -j"$(nproc)" Image zte/zx279133-star-sg350h.dtb >> /tmp/probe/build.log 2>&1
+            rc=$?
+          fi
+          echo "$rc" > /tmp/probe/build.rc
+          exit 0
+
+      - name: Commit build probe report
+        run: |
+          set -e
+          rc=$(cat /tmp/probe/build.rc)
+          {
+            echo "# ZTE 7.4 kernel build probe"
+            echo
+            echo "- Base kernel: Enceka/kernel-onutik@6a8d1f0938d8a59763836833ca5e4c9eda288af7"
+            echo "- ZTE patch source: OpenONU/OpenONU@aef5fc5599e4bac2e1719e279bd0cce956f18c8a"
+            echo "- Patching: $(cat /tmp/probe/apply.txt)"
+            echo "- Patches needing manual resolution:"
+            sed 's/^/- /' /tmp/probe/failed.txt || true
+            echo "- Build exit code: $rc"
+            if [ "$rc" -eq 0 ]; then
+              echo "- Result: **Image and zx279133-star-sg350h.dtb built successfully**"
+            else
+              echo "- Result: **build failed** (see footer)"
+            fi
+            echo
+            echo "## Config sanity check"
+            sed -n '1,80p' /tmp/probe/config-check.txt 2>/dev/null || true
+            echo
+            echo "## Last 500 lines of build log"
+            echo '```text'
+            tail -n 500 /tmp/probe/build.log
+            echo '```'
+          } > docs/porting/zte-kernel-build-probe.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/porting/zte-kernel-build-probe.md
+          if git diff --cached --quiet; then
+            echo "No build report changes"
+            exit 0
+          fi
+          git commit -m "docs: add ZTE 7.4 kernel build probe report"
+          git push origin "HEAD:port/star-sg350h"
