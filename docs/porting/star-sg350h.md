@@ -4,6 +4,8 @@
 
 本文记录从 [`fxfall/ZWRT`](https://github.com/fxfall/ZWRT) 的 SG350H 实现中提取的硬件与软件事实，以及 PonROS 移植到该平台需要跨越的工作。目标机型为 STAR SG350H，兼容 SG351 / SG350 v1.1。
 
+> **2027-01-02 补充**：调研中发现 [`OpenONU/OpenONU`](https://github.com/OpenONU/OpenONU) 已经把 ZWRT 的 ZTE 支持前移到 **Linux 7.4**，并直接包含 SG350H（`star_sg350h`）profile、SG350H DTS 和 `target/linux/zte/patches-7.4`。它仍是一个 OpenWrt 固件项目而不是 RouterOS 内核，但比从 ZWRT 的 Linux 7.3 补丁起手更接近 `kernel-onutik` 的 7.4 基线。后续内核工作应优先评估 OpenONU 的 ZTE 7.4 补丁栈（见第 4 节路线 A′），而不是先做 7.3→7.4 的机械前移。
+
 ## 1. 目标硬件
 
 以下信息来自 ZWRT 的 [`docs/flashing/ttl-flash-sg350h.md`](https://github.com/fxfall/ZWRT/blob/master/docs/flashing/ttl-flash-sg350h.md) 和 [`zx279133-star-sg350h.dts`](https://github.com/fxfall/ZWRT/blob/master/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts)。
@@ -125,6 +127,31 @@ SG350H 使用 ZWRT 的 `kmod-nnp` + `zte-pond`/`/dev/zte-pon`，PonROS 使用 Ai
 ### 路线 B：把 ZTE 支持 forward-port 到 Linux 7.4 + RouterOS compat
 
 把 ZWRT 的 66 个 ZTE 补丁移植到 `kernel-onutik`。这样可保留 PonROS 现有的 RouterOS 兼容层，但 ZTE 补丁是围绕 7.3 的，且 NNP 与 RouterOS 在 flowtable 上存在直接冲突，风险和工作量可能更大。
+
+### 路线 A′（优先评估）：用 OpenONU 的 Linux 7.4 ZTE 补丁栈作为基座
+
+[`OpenONU/OpenONU`](https://github.com/OpenONU/OpenONU) 的 `target/linux/zte` 使用 `KERNEL_PATCHVER:=7.4`，包含约 90 个 ZTE 7.4 补丁；其 `target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts` 存在，`target/linux/zte/image/pon-onus.mk` 也包含 `star_sg350h` profile。其 README 说明该栈由 ZWRT 移植到 Linux 7.4-rc6。
+
+优势：
+
+- 省去把 ZTE 驱动从 7.3 前移到 7.4 的大量工作；
+- 与 `kernel-onutik` 同为 Linux 7.4，RouterOS 兼容提交的 API 漂移更小；
+- 已包含 SG350H DTS、90 个 ZTE 平台补丁和 NNP/PON 的 7.4 版本线索。
+
+仍需完成：
+
+- OpenONU 是 OpenWrt 项目，未发现 `ROUTEROS_COMPAT`、`ros_ppe`、`ros-name` 等 RouterOS 兼容/命名代码；RouterOS 的 `/dev`、netlink、netfilter/flow offload 兼容层必须从 `kernel-onutik` 合入；
+- OpenONU 的 NNP/PON 驱动与用户态仍是 OpenWrt/nftables 体系，需要为 RouterOS 暴露 `pon1` 等标准 netdevice 或改造用户态；
+- RouterOS 兼容层和 OpenONU ZTE 补丁仍会在 flowtable/conntrack/DSA/隧道等 7.4 共有文件上产生冲突。
+
+因此路线 A′ 只是把风险从“内核版本前移”降为“同版本两套补丁栈的语义合并”，不能绕过内核仓库工作。
+
+OpenONU 参考快照（本次核对）：`OpenONU/OpenONU@aef5fc5599e4bac2e1719e279bd0cce956f18c8a`：
+
+- [`target/linux/zte/Makefile`](https://github.com/OpenONU/OpenONU/blob/aef5fc5599e4bac2e1719e279bd0cce956f18c8a/target/linux/zte/Makefile)（`KERNEL_PATCHVER:=7.4`）
+- [`target/linux/zte/image/pon-onus.mk`](https://github.com/OpenONU/OpenONU/blob/aef5fc5599e4bac2e1719e279bd0cce956f18c8a/target/linux/zte/image/pon-onus.mk)（`star_sg350h`）
+- [`zx279133-star-sg350h.dts`](https://github.com/OpenONU/OpenONU/blob/aef5fc5599e4bac2e1719e279bd0cce956f18c8a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts)
+- [`target/linux/zte/patches-7.4`](https://github.com/OpenONU/OpenONU/tree/aef5fc5599e4bac2e1719e279bd0cce956f18c8a/target/linux/zte/patches-7.4)
 
 ### 路线 C：只做 RAMBoot 验证（不持久化）
 
