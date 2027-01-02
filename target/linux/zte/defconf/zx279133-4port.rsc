@@ -26,4 +26,16 @@
 /ip firewall nat add chain=srcnat out-interface=ether1 src-address=192.168.9.0/24 action=masquerade comment="defconf"
 /ip dhcp-client add interface=ether1 disabled=no comment="defconf"
 
+# Keep IPv6 tracking active in auto mode. Only the LAN bridge is trusted,
+# including when the WAN moves to a PON VLAN or a PPPoE client.
+/ipv6 firewall filter add chain=input connection-state=established,related action=accept comment="defconf"
+/ipv6 firewall filter add chain=input connection-state=invalid action=drop comment="defconf"
+/ipv6 firewall filter add chain=input protocol=icmpv6 action=accept comment="defconf"
+/ipv6 firewall filter add chain=input protocol=udp src-address=fe80::/10 src-port=547 dst-port=546 action=accept comment="defconf"
+/ipv6 firewall filter add chain=input in-interface=!bridge action=drop comment="defconf"
+/ipv6 firewall filter add chain=forward connection-state=established,related action=accept comment="defconf"
+/ipv6 firewall filter add chain=forward connection-state=invalid action=drop comment="defconf"
+/ipv6 firewall filter add chain=forward protocol=icmpv6 action=accept comment="defconf"
+/ipv6 firewall filter add chain=forward in-interface=!bridge action=drop comment="defconf"
+
 /system ntp client set enabled=yes servers=ntp.aliyun.com,time.cloudflare.com,pool.ntp.org
