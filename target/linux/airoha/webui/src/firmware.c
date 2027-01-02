@@ -476,9 +476,48 @@ static bool transfer(int fd, byte *data, size_t len, bool writing) {
     return true;
 }
 
+
+static const char *verify_split_tar(byte *data, struct fw_info *info, const char *override) {
+    byte *kernel = NULL, *root = NULL;
+    size_t kernel_len = 0, root_len = 0, pos = 0;
+    bool metadata_seen = false;
+    while (pos + 512 <= info->size && data[pos]) {
+        byte *h = data + pos;
+        size_t size = 0;
+        for (size_t i = 0; i < 12 && h[124 + i] == ' '; i++) {}
+        char size_text[13]; memcpy(size_text, h + 124, 12); size_text[12] = 0;
+        size = strtoull(size_text, NULL, 8);
+        char name[101]; memcpy(name, h, 100); name[100] = 0;
+        pos += 512;
+        if (size > info->size - pos) return "Invalid sysupgrade-tar member bounds";
+        if (strstr(name, "/kernel") || !strcmp(name, "kernel")) { kernel = data + pos; kernel_len = size; }
+        if (strstr(name, "/root") || !strcmp(name, "root")) { root = data + pos; root_len = size; }
+        if (strstr(name, "CONTROL")) metadata_seen = true;
+        pos += (size + 511) & ~511ULL;
+    }
+    if (!kernel || !root || kernel_len < 4 || root_len < 4)
+        return "Missing sysupgrade-tar kernel or root member";
+    if (be32(kernel) != 0xd00dfeed) return "Split-UBI kernel is not a FIT image";
+    if (memcmp(root, "hsqs", 4)) return "Split-UBI root is not SquashFS";
+    struct tree *tree = malloc(sizeof(*tree));
+    if (!tree) return "Out of memory";
+    const char *error = check_fit(tree, kernel, kernel_len, info);
+    free(tree);
+    if (error) return error;
+    char compat[4096]; size_t clen = override ? strlen(override) : read_text(DT "compatible", compat, sizeof(compat));
+    const char *values = override ? override : compat;
+    info->compatible_match = strstr(values, "zte,g7715v5") || strstr(values, "zte,zxhn-g7715v5") ||
+                             strstr((char *)data, "zte,g7715v5") || strstr((char *)data, "zte,zxhn-g7715v5");
+    if (!metadata_seen) return "Missing sysupgrade-tar CONTROL metadata";
+    return NULL;
+}
+
 static const char *verify(byte *data, struct fw_info *info, const char *override) {
     size_t size = info->size;
     sha_hex(data, size, info->sha256);
+    for (size_t at = 0; at + 262 <= size && at < 4096; at += 512)
+        if (!memcmp(data + at + 257, "ustar", 5))
+            return verify_split_tar(data, info, override);
     const byte *trailer = data + size - 16;
     size_t tsize = be32(trailer + 12);
     if (memcmp(trailer, "FWx0", 4) || trailer[8] != 1 || tsize < 24 || tsize > 32768 ||
