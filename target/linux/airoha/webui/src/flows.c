@@ -169,33 +169,21 @@ static void scan(void) {
     qsort(top, count, sizeof(*top), rank_flow);
 }
 
-static bool zte_backend_flows(void) {
-    const char *forced = getenv("PON_BACKEND");
-    return (forced && !strcmp(forced, "zte")) ||
-           (!access(SYSFS "kernel/debug/zx279133-flows-19000000.ethernet", F_OK) &&
-            access(PPE, F_OK));
-}
+static bool zte_at_startup;
 
-static unsigned zte_count_pon_flows(void) {
-    FILE *f = fopen(SYSFS "kernel/debug/zx279133-flows-19000000.ethernet", "r");
-    if (!f)
-        return 0;
-    char line[512];
-    unsigned n = 0;
-    while (fgets(line, sizeof(line), f)) {
-        char *p = line;
-        while (*p && isspace((unsigned char)*p))
-            p++;
-        if (!strncmp(p, "up ", 3) || !strncmp(p, "down ", 5))
-            n++;
-    }
-    fclose(f);
-    return n;
+bool zte_nnp_backend(void) {
+    const char *forced = getenv("PON_BACKEND");
+    return zte_at_startup || (forced && !strcmp(forced, "zte")) ||
+           (access(PPE, F_OK) && (!access(SYSFS "kernel/debug/zx279133-flows-19000000.ethernet", F_OK) ||
+                                 !access(SYSFS "kernel/debug/zx279133_wifi", F_OK)));
 }
 
 int pon_flows(void) {
-    if (zte_backend_flows())
-        return (int)zte_count_pon_flows();
+    if (zte_nnp_backend()) {
+        struct zte_nnp_stats st;
+        zte_collect_nnp(&st);
+        return st.ms ? (int)(st.up + st.down) : -1;
+    }
     pthread_mutex_lock(&lock);
     scan();
     int result = available ? (int)pon_count : -1;
@@ -208,6 +196,8 @@ static const char *ports[] = {"CDM1", "GDM1", "GDM2", "GDM3", "PPE1", "CDM2", "C
 static char interfaces[8][32];
 
 void init_ports(void) {
+    // Keep using the ZTE snapshot while debugfs nodes are temporarily absent.
+    zte_at_startup = zte_nnp_backend();
     for (size_t i = 0; i < COUNT(interfaces); i++) {
         char node[128], path[160], status[16];
         if (i >= 6)
@@ -410,19 +400,8 @@ struct zte_entry {
     char src[80], dst[80], nat[168];
     counter packets, bytes;
     double bps, pps;
-    bool accounted;
+    bool accounted, raw;
 };
-
-static struct {
-    uint32_t key, ms;
-    counter packets, bytes;
-} zte_hist[1024];
-
-static uint32_t fnv32(const char *s, uint32_t h) {
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-        h = (h ^ *p) * 16777619u;
-    return h;
-}
 
 static int rank_zte(const void *a, const void *b) {
     const struct zte_entry *x = a, *y = b;
@@ -433,15 +412,27 @@ static int rank_zte(const void *a, const void *b) {
     return (int)x->slot - (int)y->slot;
 }
 
-static void zte_rate(struct zte_entry *e, uint32_t key, uint32_t ms) {
-    unsigned idx = key & (COUNT(zte_hist) - 1);
-    typeof(*zte_hist) *old = &zte_hist[idx];
-    uint32_t dt = ms - old->ms;
-    if (old->key == key && dt && dt < 60000 && e->bytes >= old->bytes && e->packets >= old->packets) {
-        e->bps = (e->bytes - old->bytes) * 8000.0 / dt;
-        e->pps = (e->packets - old->packets) * 1000.0 / dt;
+static struct zte_nnp_stats zte_stats;
+static struct zte_entry zte_list[256], zte_next[256];
+static size_t zte_count;
+
+// Compare only the rows actually published on the preceding poll. Raw stat
+// slots and bidirectional conntrack tuples have no shared identifier.
+static void zte_rate(struct zte_entry *e, counter dt) {
+    if (!e->accounted || !dt || dt >= 60000)
+        return;
+    for (size_t i = 0; i < zte_count; i++) {
+        const struct zte_entry *old = &zte_list[i];
+        if (!old->accounted || strcmp(old->src, e->src) || strcmp(old->dst, e->dst) ||
+            strcmp(old->proto, e->proto) || strcmp(old->nat, e->nat) ||
+            (e->raw && old->slot != e->slot))
+            continue;
+        if (e->bytes >= old->bytes && e->packets >= old->packets) {
+            e->bps = (e->bytes - old->bytes) * 8000.0 / dt;
+            e->pps = (e->packets - old->packets) * 1000.0 / dt;
+        }
+        return;
     }
-    *old = (typeof(*zte_hist)){key, ms, e->packets, e->bytes};
 }
 
 static void format_ep(char *buf, size_t cap, const char *ip, const char *port, bool v6) {
@@ -451,82 +442,182 @@ static void format_ep(char *buf, size_t cap, const char *ip, const char *port, b
         snprintf(buf, cap, "%s:%s", ip, port);
 }
 
-static struct zte_entry zte_list[256], zte_raw[256];
-
-static void zte_flows(FILE *out, const char *auth) {
-    pthread_mutex_lock(&lock);
-    refresh_clients(auth);
-    uint32_t ms = (uint32_t)now_ms();
-    struct zte_entry *list = zte_list;
-    size_t n = 0;
-    unsigned hw_bound = 0, hw_ipv4 = 0, hw_ipv6 = 0, hw_wifi = 0, hw_l2 = 0;
-
-    // 1. Parse kernel NNP flow table for exact hardware counts and raw fallback entries.
-    struct zte_entry *raw = zte_raw;
-    size_t nraw = 0;
-    FILE *f = fopen(SYSFS "kernel/debug/zx279133-flows-19000000.ethernet", "r");
-    char line[768];
+static unsigned long long zte_debug_u64(const char *path, const char *want) {
+    FILE *f = fopen(path, "r");
+    char line[512];
+    size_t klen = strlen(want);
+    unsigned long long result = 0;
     while (f && fgets(line, sizeof(line), f)) {
-        char *p = line;
-        while (*p && isspace((unsigned char)*p))
-            p++;
-        if (!strncmp(p, "up ", 3) || !strncmp(p, "down ", 5) || !strncmp(p, "lan ", 4)) {
-            hw_bound++;
-            bool v6 = strstr(p, " snat6 1") || strstr(p, " dnat6 1");
-            if (v6)
-                hw_ipv6++;
-            else
-                hw_ipv4++;
-            if (nraw < COUNT(zte_raw)) {
-                struct zte_entry *e = &raw[nraw];
-                memset(e, 0, sizeof(*e));
-                bool up = !strncmp(p, "up ", 3), down = !strncmp(p, "down ", 5);
-                bool pppoe = strstr(p, " pppoe 1") != NULL;
-                unsigned wanid = 0, q = 0, stat = (unsigned)nraw;
-                counter pkts = 0, bytes = 0;
-                const char *wp = strstr(p, "wanid "), *qp = strstr(p, "queue "),
-                           *sp = strstr(p, "stat "), *zp = strstr(p, "zcam "),
-                           *dp = strstr(p, "ddr ");
-                if (wp) sscanf(wp, "wanid %u", &wanid);
-                if (qp) sscanf(qp, "queue %u", &q);
-                if (sp && sscanf(sp, "stat %u packets %llu bytes %llu", &stat, &pkts, &bytes) == 3)
-                    e->accounted = true;
-                e->slot = stat;
-                e->queue = q;
-                strcpy(e->proto, pppoe ? "PPPoE" : "L3");
-                strcpy(e->family, v6 ? "IPv6" : "IPv4");
-                snprintf(e->src, sizeof(e->src), "%s · WANID %u",
-                         up ? "LAN → WAN" : down ? "WAN → LAN" : "LAN → LAN", wanid);
-                if (zp) {
-                    char zloc[32] = "";
-                    sscanf(zp, "zcam %31s", zloc);
-                    snprintf(e->dst, sizeof(e->dst), "ZCAM %s", zloc);
-                } else if (dp) {
-                    char dloc[32] = "";
-                    sscanf(dp, "ddr %31s", dloc);
-                    snprintf(e->dst, sizeof(e->dst), "DDR %s", dloc);
-                } else {
-                    strcpy(e->dst, "NNP");
-                }
-                strcpy(e->egress, up ? "pon1" : "LAN");
-                e->packets = pkts;
-                e->bytes = bytes;
-                if (e->accounted)
-                    zte_rate(e, fnv32(e->dst, fnv32(e->src, 2166136261u ^ stat)), ms);
-                nraw++;
+        char *save = NULL;
+        for (char *tok = strtok_r(line, " \t\r\n", &save); tok;
+             tok = strtok_r(NULL, " \t\r\n", &save)) {
+            if (!strncmp(tok, want, klen) && tok[klen] == '=') {
+                result = strtoull(tok + klen + 1, NULL, 0);
+                fclose(f);
+                return result;
             }
-            continue;
+            if (!strcmp(tok, want)) {
+                char *v = strtok_r(NULL, " \t\r\n", &save);
+                if (v) {
+                    result = strtoull(v, NULL, 0);
+                    fclose(f);
+                    return result;
+                }
+            }
         }
-        char key[64];
-        unsigned val = 0;
-        if (sscanf(p, "%63s %u", key, &val) == 2 && !strcmp(key, "bound_flows") && !hw_bound)
-            hw_bound = val;
     }
     if (f)
         fclose(f);
+    return result;
+}
 
-    // 2. Correlate live [HW_OFFLOAD] conntrack flows for full 5-tuple + NAT visibility.
-    unsigned ct_v4 = 0, ct_v6 = 0;
+// The live SDT29 dump has no IP family. DIAG_LIST enumerates the same
+// directional entries with spec.ipv6, in pages of at most 64 cookies.
+static bool zte_diag_families(struct zte_nnp_stats *st) {
+    int fd = open(SYSFS "kernel/debug/zte-fnoffload-19000000.ethernet/control", O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    unsigned long start = 0;
+    unsigned v4 = 0, v6 = 0;
+    bool valid = false;
+    for (;;) {
+        char query[64], page[8192];
+        int len = snprintf(query, sizeof(query), "flows %#lx 64\n", start);
+        if (write(fd, query, len) != len)
+            break;
+        ssize_t n = read(fd, page, sizeof(page) - 1);
+        if (n <= 0)
+            break;
+        page[n] = 0;
+        unsigned rows = 0, parsed = 0;
+        unsigned long next = 0;
+        char *save = NULL;
+        for (char *line = strtok_r(page, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+            char state[16];
+            unsigned v;
+            if (sscanf(line, "cookie=%*s state=%15s ipv6=%u", state, &v) == 2) {
+                parsed++;
+                if (!strcmp(state, "submitted") || !strcmp(state, "uncertain")) {
+                    if (v)
+                        v6++;
+                    else
+                        v4++;
+                }
+            } else if (sscanf(line, "rows=%u next_start=%lx", &rows, &next) == 2) {
+                valid = rows == parsed && rows < 64 && v4 + v6 == st->bound;
+            }
+        }
+        if (rows != 64 || parsed != rows || next <= start || v4 + v6 > st->bound)
+            break;
+        start = next;
+    }
+    close(fd);
+    if (valid) {
+        st->ipv4 = v4;
+        st->ipv6 = v6;
+    }
+    return valid;
+}
+
+struct zte_slot {
+    counter packets, bytes;
+    bool active;
+};
+
+static bool zte_read_nnp(struct zte_nnp_stats *st, size_t *nraw) {
+    static struct zte_slot zte_stat_slot[1024], next[1024];
+    FILE *f = fopen(SYSFS "kernel/debug/zx279133-flows-19000000.ethernet", "r");
+    if (!f)
+        return false;
+    memset(next, 0, sizeof(next));
+    *nraw = 0;
+    bool aggregate = false;
+    char line[512];
+    while (fgets(line, sizeof(line), f)) {
+        char *p = line + strspn(line, " \t");
+        if (sscanf(p, "host_sync pending %d error %d zcam_used %u",
+                   &st->pending, &st->error, &st->zcam_used) == 3) {
+            st->host_sync = true;
+            continue;
+        }
+        // Also support the aggregate-only format.
+        if (sscanf(p, "bound_flows %u", &st->bound) == 1) {
+            aggregate = true;
+            continue;
+        }
+        if (sscanf(p, "hw_packets %llu", &st->hw_packets) == 1 ||
+            sscanf(p, "hw_bytes %llu", &st->hw_bytes) == 1)
+            continue;
+        bool up = !strncmp(p, "up ", 3), down = !strncmp(p, "down ", 5);
+        if (!up && !down && strncmp(p, "lan ", 4))
+            continue;
+        // Refused entries have a direction but no hardware binding.
+        unsigned wanid, pppoe, tun, snat, snat6, dnat6;
+        if (sscanf(p, "%*s %*s wanid %u pppoe %u tun4in6 %u snat %u snat6 %u dnat6 %u",
+                   &wanid, &pppoe, &tun, &snat, &snat6, &dnat6) != 6)
+            continue;
+        st->bound++;
+        st->up += up;
+        st->down += down;
+        st->lan += !up && !down;
+        st->pppoe += !!pppoe;
+        // NAT66 proves IPv6. IPv4 SNAT and 4-in-6 prove an IPv4 inner tuple.
+        bool v6 = snat6 || dnat6, v4 = snat || tun;
+        st->ipv6 += v6;
+        st->ipv4 += v4;
+        unsigned slot = 0;
+        counter pkts = 0, bytes = 0;
+        const char *sp = strstr(p, " stat ");
+        bool accounted = sp && sscanf(sp, " stat %u packets %llu bytes %llu", &slot, &pkts, &bytes) == 3;
+        if (accounted && slot < COUNT(next))
+            next[slot] = (struct zte_slot){pkts, bytes, true};
+        if (*nraw == COUNT(zte_next))
+            continue;
+        struct zte_entry *e = &zte_next[*nraw];
+        *e = (struct zte_entry){.slot = accounted ? slot : (unsigned)*nraw, .raw = true,
+                                .packets = pkts, .bytes = bytes, .accounted = accounted};
+        const char *qp = strstr(p, " queue "), *zp = strstr(p, " zcam "), *dp = strstr(p, " ddr ");
+        if (qp)
+            sscanf(qp, " queue %u", &e->queue);
+        strcpy(e->proto, pppoe ? "PPPoE" : "L3");
+        strcpy(e->family, v6 ? "IPv6" : v4 ? "IPv4" : "Unknown");
+        snprintf(e->src, sizeof(e->src), "%s · WANID %u",
+                 up ? "LAN → WAN" : down ? "WAN → LAN" : "LAN → LAN", wanid);
+        char location[32];
+        if (zp && sscanf(zp, " zcam %31s", location) == 1)
+            snprintf(e->dst, sizeof(e->dst), "ZCAM %s", location);
+        else if (dp && sscanf(dp, " ddr %31s", location) == 1)
+            snprintf(e->dst, sizeof(e->dst), "DDR %s", location);
+        else
+            strcpy(e->dst, "NNP");
+        strcpy(e->egress, up ? "pon1" : "LAN");
+        (*nraw)++;
+    }
+    // Even an empty table has a host_sync trailer. A failed seq_file read
+    // must not retire slots or advance their baselines.
+    bool valid = !ferror(f) && (st->host_sync || aggregate);
+    fclose(f);
+    if (!valid)
+        return false;
+    if (aggregate) {
+        st->zcam_used = st->bound;
+    } else {
+        st->hw_packets = zte_stats.hw_packets;
+        st->hw_bytes = zte_stats.hw_bytes;
+        for (size_t i = 0; i < COUNT(next); i++) {
+            if (next[i].active && zte_stat_slot[i].active) {
+                st->hw_packets += delta(next[i].packets, zte_stat_slot[i].packets);
+                st->hw_bytes += delta(next[i].bytes, zte_stat_slot[i].bytes);
+            }
+        }
+        memcpy(zte_stat_slot, next, sizeof(next));
+    }
+    return true;
+}
+
+static size_t zte_conntrack(unsigned *ct_v4, unsigned *ct_v6) {
+    size_t n = 0;
+    char line[768];
     FILE *ct = fopen(PROCFS "net/nf_conntrack", "r");
     while (ct && fgets(line, sizeof(line), ct)) {
         if (!strstr(line, "[HW_OFFLOAD]"))
@@ -540,6 +631,7 @@ static void zte_flows(FILE *out, const char *auth) {
         char osrc[48] = "", odst[48] = "", osport[12] = "", odport[12] = "";
         char rsrc[48] = "", rdst[48] = "", rsport[12] = "", rdport[12] = "";
         counter opkts = 0, obytes = 0, rpkts = 0, rbytes = 0;
+        unsigned packet_fields = 0, byte_fields = 0;
         int side = 0;
         char *save = NULL;
         for (char *tok = strtok_r(line, " \t\r\n", &save); tok;
@@ -559,11 +651,13 @@ static void zte_flows(FILE *out, const char *auth) {
             } else if (!strncmp(tok, "dport=", 6)) {
                 snprintf(side == 0 ? odport : rdport, 12, "%s", tok + 6);
             } else if (!strncmp(tok, "packets=", 8)) {
+                packet_fields |= 1u << side;
                 if (side == 0)
                     opkts = strtoull(tok + 8, NULL, 10);
                 else
                     rpkts = strtoull(tok + 8, NULL, 10);
             } else if (!strncmp(tok, "bytes=", 6)) {
+                byte_fields |= 1u << side;
                 if (side == 0)
                     obytes = strtoull(tok + 6, NULL, 10);
                 else
@@ -573,12 +667,12 @@ static void zte_flows(FILE *out, const char *auth) {
         if (!osrc[0] || !odst[0] || !osport[0] || !odport[0])
             continue;
         if (v6)
-            ct_v6++;
+            (*ct_v6)++;
         else
-            ct_v4++;
-        if (n >= COUNT(zte_list))
+            (*ct_v4)++;
+        if (n >= COUNT(zte_next))
             continue;
-        struct zte_entry *e = &list[n];
+        struct zte_entry *e = &zte_next[n];
         memset(e, 0, sizeof(*e));
         e->slot = (unsigned)n;
         for (size_t i = 0; proto[i] && i + 1 < sizeof(e->proto); i++)
@@ -597,31 +691,80 @@ static void zte_flows(FILE *out, const char *auth) {
         strcpy(e->egress, "NNP · pon1");
         e->packets = opkts + rpkts;
         e->bytes = obytes + rbytes;
-        e->accounted = true;
-        uint32_t key = fnv32(e->dst, fnv32(e->src, fnv32(e->proto, 2166136261u)));
-        zte_rate(e, key, ms);
+        e->accounted = packet_fields == 3 && byte_fields == 3;
         n++;
     }
     if (ct)
         fclose(ct);
+    return n;
+}
 
-    if (!n && nraw) {
-        memcpy(list, raw, nraw * sizeof(*list));
-        n = nraw;
+// The cockpit polls status, telemetry and flows concurrently. Share one
+// complete sample and one rate interval across all readers under lock.
+static void zte_scan(void) {
+    counter ms = now_ms();
+    if (zte_stats.ms && ms - zte_stats.ms < 1000)
+        return;
+    struct zte_nnp_stats st = {.ms = ms};
+    size_t nraw;
+    if (!zte_read_nnp(&st, &nraw)) {
+        // zte_nppt_try_begin() may return EAGAIN while the datapath is busy.
+        usleep(2000);
+        st = (struct zte_nnp_stats){.ms = ms};
+        if (!zte_read_nnp(&st, &nraw))
+            return;
     }
-    if (n > 1)
-        qsort(list, n, sizeof(*list), rank_zte);
-    unsigned out_v4 = ct_v4 || ct_v6 ? ct_v4 : hw_ipv4;
-    unsigned out_v6 = ct_v4 || ct_v6 ? ct_v6 : hw_ipv6;
-    if (!out_v4 && !out_v6 && hw_bound)
-        out_v4 = hw_bound;
+    unsigned ct_v4 = 0, ct_v6 = 0;
+    size_t n = st.bound ? zte_conntrack(&ct_v4, &ct_v6) : 0;
+    if (st.ipv4 + st.ipv6 < st.bound && !zte_diag_families(&st) && (ct_v4 || ct_v6)) {
+        // Older kernels only identify families per HW_OFFLOAD connection.
+        st.ipv4 = ct_v4;
+        st.ipv6 = ct_v6;
+    }
+    if (!n) {
+        n = nraw;
+        if (st.ipv4 == st.bound || st.ipv6 == st.bound) {
+            for (size_t i = 0; i < n; i++)
+                strcpy(zte_next[i].family, st.ipv6 ? "IPv6" : "IPv4");
+        }
+    }
+    counter dt = zte_stats.ms ? ms - zte_stats.ms : 0;
+    if (dt) {
+        st.mbps = delta(st.hw_bytes, zte_stats.hw_bytes) * 0.008 / dt;
+        st.kpps = delta(st.hw_packets, zte_stats.hw_packets) * 1.0 / dt;
+    }
+    for (size_t i = 0; i < n; i++)
+        zte_rate(&zte_next[i], dt);
+    memcpy(zte_list, zte_next, n * sizeof(*zte_list));
+    zte_count = n;
+    qsort(zte_list, n, sizeof(*zte_list), rank_zte);
+    st.wifi = (unsigned)zte_debug_u64(SYSFS "kernel/debug/zx279133_wifi", "stas");
+    st.l2 = (unsigned)zte_debug_u64(SYSFS "kernel/debug/zx279133-l2br", "fdb_hw");
+    if (!st.l2)
+        st.l2 = (unsigned)zte_debug_u64(SYSFS "kernel/debug/zx279133-l2br", "active_count");
+    if (!st.l2)
+        st.l2 = (unsigned)zte_debug_u64(SYSFS "kernel/debug/zx279133-l2br", "slots");
+    zte_stats = st;
+}
 
+void zte_collect_nnp(struct zte_nnp_stats *st) {
+    pthread_mutex_lock(&lock);
+    zte_scan();
+    *st = zte_stats;
+    pthread_mutex_unlock(&lock);
+}
+
+static void zte_flows(FILE *out, const char *auth) {
+    pthread_mutex_lock(&lock);
+    zte_scan();
+    refresh_clients(auth);
     fprintf(out,
-            "{\"available\":true,\"platform\":\"zte\",\"bound\":%u,\"unbound\":0,\"wifi\":%u,"
+            "{\"available\":%s,\"platform\":\"zte\",\"bound\":%u,\"unbound\":0,\"wifi\":%u,"
             "\"ipv4\":%u,\"ipv6\":%u,\"l2\":%u,\"wifi_peer\":0,\"entries\":[",
-            hw_bound, hw_wifi, out_v4, out_v6, hw_l2);
-    for (size_t i = 0; i < n; i++) {
-        const struct zte_entry *e = &list[i];
+            zte_stats.ms ? "true" : "false", zte_stats.bound, zte_stats.wifi,
+            zte_stats.ipv4, zte_stats.ipv6, zte_stats.l2);
+    for (size_t i = 0; i < zte_count; i++) {
+        const struct zte_entry *e = &zte_list[i];
         if (i)
             fputc(',', out);
         fprintf(out,
@@ -653,7 +796,7 @@ static void zte_flows(FILE *out, const char *auth) {
 }
 
 void flows(FILE *out, const char *auth) {
-    if (zte_backend_flows()) {
+    if (zte_nnp_backend()) {
         zte_flows(out, auth);
         return;
     }

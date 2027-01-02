@@ -51,6 +51,7 @@ def main():
         telemetry = json.loads(subprocess.check_output([exe, "telemetry"], cwd=root, env=env, text=True))
         flows = json.loads(subprocess.check_output([exe, "flows"], cwd=root, env=env, text=True))
         assert status["soc"] == "ZX279133" and status["model"] == "ZTE ZXHN G7715V5"
+        assert [status["ethernet"][f"lan{i}"] for i in range(1, 5)] == ["ether1", "ether2", "ether3", "ether4"]
         assert status["nnp"] is True and status["npu"] is True
         assert status["offload_enable"] == 1 and status["offload_writable"] is False
         (root / "sys/kernel/debug/zx279133_ros_offload").mkdir(parents=True, exist_ok=True)
@@ -89,11 +90,25 @@ def main():
         assert tel2["ppe"]["bound_flows"] == 2 and tel2["ppe"]["up_flows"] == 1 and tel2["ppe"]["down_flows"] == 1
         assert tel2["ppe"]["pppoe_flows"] == 2 and tel2["ppe"]["zcam_used"] == 2
         assert tel2["ppe"]["wifi_flows"] == 3 and tel2["ppe"]["l2_flows"] == 4
+        assert fl2["wifi"] == 3 and fl2["l2"] == 4
         assert len(tel2["cpu"]) == 1 and tel2["nnp"]["zcam_used"] == 2
         assert fl2["bound"] == 2 and len(fl2["entries"]) == 1
         assert fl2["entries"][0]["proto"] == "TCP" and fl2["entries"][0]["src"] == "192.168.9.254:50000"
         assert fl2["entries"][0]["nat"] == "100.64.0.2:50000->1.1.1.1:443"
         assert fl2["entries"][0]["packets"] == 300 and fl2["entries"][0]["bytes"] == 262000
+        # Without DIAG_LIST, only conntrack identifies native IPv6. One connection
+        # can have two hardware directions and no accounting extension.
+        table = root / "sys/kernel/debug/zx279133-flows-19000000.ethernet"
+        table.write_text("up refused pppoe tun4in6 0\n" + table.read_text().replace(" snat 1", " snat 0"))
+        (root / "proc/net/nf_conntrack").write_text(
+            "ipv6 10 tcp 6 src=2001:db8::1 dst=2001:db8::2 sport=50000 dport=443 "
+            "src=2001:db8::2 dst=2001:db8::1 sport=443 dport=50000 [HW_OFFLOAD]\n"
+        )
+        ppe = json.loads(subprocess.check_output([exe, "telemetry"], cwd=root, env=env))["ppe"]
+        native = json.loads(subprocess.check_output([exe, "flows"], cwd=root, env=env))
+        assert native["bound"] == ppe["bound_flows"] == 2
+        assert native["ipv6"] == ppe["ipv6_flows"] == 1 and native["ipv4"] == ppe["ipv4_flows"] == 0
+        assert native["entries"][0]["family"] == "IPv6" and native["entries"][0]["rate_bps"] is None
         env.update(PON_SIM="1", PON_SIM_AUTH="admin:",
                    PON_CONF_PATH=str(root / "flash/rw/pon.conf"), PON_ZTE_BASE=str(root / "flash/onutik/pon/"))
         (root / "flash/rw").mkdir(parents=True)

@@ -53,6 +53,15 @@ static inline const char *peer_control(void) {
     return access(PPE "wifi_peer_offload", F_OK) == 0 ? PPE "wifi_peer_offload" : PPE "wifi_peer_enable";
 }
 void init_hardware(void);
+struct zte_nnp_stats {
+    unsigned bound, up, down, lan, pppoe, ipv4, ipv6, zcam_used, wifi, l2;
+    int pending, error;
+    bool host_sync;
+    counter ms, hw_packets, hw_bytes;
+    double mbps, kpps;
+};
+bool zte_nnp_backend(void);
+void zte_collect_nnp(struct zte_nnp_stats *st);
 int pon_flows(void);
 void init_ports(void);
 void ethernet_ports(FILE *out);
