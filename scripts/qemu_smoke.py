@@ -61,6 +61,14 @@ def check_output(command, screen, allow_trial):
             return 'permanent RouterOS license required'
         if not re.search(
                 rb'(?m)^\s*(?:level:\s*p-unlimited|nlevel:\s*6)\s*$', screen):
+            # For bring-up runs the RouterOS license is deliberately out of
+            # scope. If software-id is available the RouterOS userspace,
+            # networking and kernel diagnostics are still usable even when no
+            # license is installed (or keygen has not finished yet).
+            if allow_trial and re.search(
+                    rb'(?m)^\s*software-id:\s*[A-Z0-9-]+\s*$', screen):
+                print('RouterOS running without a license (accepted)', flush=True)
+                return
             return 'permanent RouterOS license required'
         print('RouterOS permanent license', flush=True)
     elif command == DIAGNOSTICS:

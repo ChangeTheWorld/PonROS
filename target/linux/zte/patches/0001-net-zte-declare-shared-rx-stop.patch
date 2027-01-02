@@ -1,0 +1,18 @@
+From: PonROS SG350H port <noreply@localhost>
+Subject: [PATCH] net: zte: declare zx279133_shared_rx_stop for main.c
+
+The ZX279133 NNP core calls zx279133_shared_rx_stop() from the RX quiesce
+teardown added by the OpenONU datapath series.  OpenONU supplies the
+prototype only in its later v3 ZFP patch, which is outside the cleanly
+applying subset used here, so declare it locally to keep the driver buildable.
+
+--- a/drivers/net/ethernet/zte/zx279133.h
++++ b/drivers/net/ethernet/zte/zx279133.h
+@@ -1540,6 +1540,7 @@
+ int zx279133_vlan_config_replay(struct zx279133_eth *eth);
+ int zx279133_wan_vlan_update(struct zx279133_eth *eth, __be16 proto,
+ 			    u16 vid, bool add);
+ void zx279133_hardware_unprepare(struct zx279133_eth *eth);
++void zx279133_shared_rx_stop(struct zx279133_eth *eth);
+ void zx279133_shutdown(struct zx279133_eth *eth);
+ extern const struct ethtool_ops zx279133_ethtool_ops;

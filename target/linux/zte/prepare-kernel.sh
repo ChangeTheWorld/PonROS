@@ -54,5 +54,21 @@ if [ ! -f "$stamp" ]; then
 	touch "$stamp"
 fi
 
+# Small compatibility patches carried by PonROS for the subset of OpenONU
+# patches that is applied.  They are checked in both directions so retries
+# against an already-prepared kernel tree are harmless.
+for patch_file in "$root/target/linux/zte/patches"/*.patch; do
+	[ -e "$patch_file" ] || continue
+	if patch -d "$kernel" -p1 --dry-run --forward --batch \
+		--no-backup-if-mismatch < "$patch_file" >/dev/null 2>&1; then
+		patch -d "$kernel" -p1 --forward --batch \
+			--no-backup-if-mismatch < "$patch_file" >/dev/null
+	elif ! patch -d "$kernel" -p1 --dry-run --reverse --batch \
+		--no-backup-if-mismatch < "$patch_file" >/dev/null 2>&1; then
+		echo "ZTE compatibility patch failed: $(basename "$patch_file")" >&2
+		exit 1
+	fi
+done
+
 install -m 0644 "$root/target/linux/zte/zx279133/zx279133_ros_defconfig" \
 	"$kernel/arch/arm64/configs/zx279133_ros_defconfig"

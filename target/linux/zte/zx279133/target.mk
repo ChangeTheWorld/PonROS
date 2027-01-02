@@ -13,10 +13,14 @@ KERNEL_PREPARE_SCRIPT := $(CURDIR)/target/linux/zte/prepare-kernel.sh
 KERNEL_ALL_BUILTIN :=
 KERNEL_DTB_CHECK :=
 KERNEL_DRIVER_SYMBOLS :=
+KERNEL_BUILTINS := ETHERNET NET_VENDOR_ZTE ZTE_ZX279133_ETH \
+	ZTE_ZX279133_DIRECT_GE ZTE_ZX279133_PON GPIOLIB OF_GPIO GPIO_ZX279133 \
+	WATCHDOG ZX279133_WATCHDOG I2C_GPIO I2C_ALGOBIT LEDS_GPIO \
+	PTP_1588_CLOCK PCS_XPCS MDIO_ZX279133
 
-# SG350H starts as a RAM-only bring-up target.  Routing through RouterOS is not
-# enabled until the ZTE PON netdevice/userspace bridge exists, and the stock
-# zxboot UBI layout is not made writable by the RAMBoot DTB.
+# SG350H is a RAM-only bring-up target.  The kernel embeds the ZTE NNP
+# Ethernet, direct GE and PON drivers, but RouterOS PON userspace integration
+# and the stock zxboot UBI layout are not implemented yet.
 FIT_BOOTARGS := console=ttyAMA0,115200
 UBI_NODE :=
 RAMBOOT_UBI_READONLY :=
