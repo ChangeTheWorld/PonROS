@@ -504,7 +504,7 @@ static const char *verify_split_tar(byte *data, struct fw_info *info, const char
     const char *error = check_fit(tree, kernel, kernel_len, info);
     free(tree);
     if (error) return error;
-    char compat[4096]; size_t clen = override ? strlen(override) : read_text(DT "compatible", compat, sizeof(compat));
+    char compat[4096]; read_text(DT "compatible", compat, sizeof(compat));
     const char *values = override ? override : compat;
     info->compatible_match = strstr(values, "zte,g7715v5") || strstr(values, "zte,zxhn-g7715v5") ||
                              strstr((char *)data, "zte,g7715v5") || strstr((char *)data, "zte,zxhn-g7715v5");
