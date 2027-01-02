@@ -143,8 +143,10 @@ def check_g7715v5(mode, boot):
         expect(node, 'phy-handle', handles_for(phy), 'x')
     expect(eth + '/pon', 'ros-name', 'pon1')
     expect(eth + '/pon', 'zte,pri-i2c', handles_for('/soc/i2c@14f03000'), 'x')
-    for name in ('zte,keep-txp-gpio-mux', 'zte,defer-tx-until-configured'):
-        expect(eth + '/pon', name, '', 'x')
+    expect(eth + '/pon', 'pinctrl-names', 'default')
+    expect(eth + '/pon', 'pinctrl-0', handles_for('/soc/pinctrl@10e20000/pon-ben-pins'), 'x')
+    expect(eth + '/pon', 'zte,defer-tx-until-configured', '', 'x')
+    require(not has(eth + '/pon', 'zte,keep-txp-gpio-mux'), 'pon node must not keep p2-2 as GPIO')
     woe = '/soc/woe@19200000'
     wifi = '/soc/pcie@15200000/pcie@0,0/wifi@0,0'
     active(woe)
