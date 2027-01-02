@@ -14,9 +14,9 @@ ifeq ($(KERNEL_SRC),)
 endif
 	test -f "$(LINUX)/arch/arm64/configs/qemu_ros_defconfig"
 	mkdir -p "$(OBJ)" "$(OUT)"
-	$(KMAKE) qemu_ros_defconfig
+	+$(KMAKE) qemu_ros_defconfig
 ifneq ($(DEVICE_DTS),)
-	$(KMAKE) $(SUBTARGET)_ros.config
+	+$(KMAKE) $(SUBTARGET)_ros.config
 	grep -Fx "CONFIG_BLK_DEV_RAM_SIZE=$$(($(ROS_DISK_MB) * 1024))" "$(OBJ)/.config"
 	grep -Fx 'CONFIG_EXTRA_FIRMWARE=""' "$(OBJ)/.config"
 	for item in $(PLATFORM_DISABLED); do grep -Fx "# CONFIG_$$item is not set" "$(OBJ)/.config"; done
@@ -24,7 +24,7 @@ endif
 	for item in $(BUILTINS); do grep -Fx "CONFIG_$$item=y" "$(OBJ)/.config"; done
 
 kernel: prepare
-	$(KMAKE) -j$(JOBS) Image modules $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
+	+$(KMAKE) -j$(JOBS) Image modules $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
 	grep -Fx '7.4.0' "$(OBJ)/include/config/kernel.release"
 ifneq ($(DEVICE_DTS),)
 	if [[ "$(SUBTARGET)" == "zx279133" ]]; then \

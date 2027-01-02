@@ -22,13 +22,23 @@ def unpack(npk, dest):
 
 def map_radios(helper):
     data = bytearray(helper.read_bytes())
-    old = b"/sys/devices/platform/soc/11280000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0"
-    new = b"/sys/devices/platform/soc/15200000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0"
-    offset = data.index(old + b"\\0")
+    candidates = (
+        b"/sys/devices/platform/soc/11280000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0",
+        b"/sys/devices/platform/soc/1fc20000.pcie/pci0001:00/0001:00:00.0/0001:01:00.0",
+    )
+    target = b"/sys/devices/platform/soc/15200000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0"
+    for old in candidates:
+        offset = data.find(old + b"\0")
+        if offset >= 0:
+            break
+    else:
+        sys.exit("localphy-qcom-be has no supported PCI instance")
     entry = 0x43334
-    if struct.unpack_from("<4I", data, entry) != (offset + 0x10000, 1, 1, 0):
+    values = struct.unpack_from("<4I", data, entry)
+    if values[0] != offset + 0x10000 or values[1:3] != (1, 1):
         sys.exit("Unexpected localphy PCI instance table")
-    data[offset:offset + len(old)] = new
+    data[offset:offset + len(old)] = target
+    struct.pack_into("<I", data, entry + 12, 1)
     helper.write_bytes(data)
 
 build, cache, packages, _ = map(Path, sys.argv[1:5])
@@ -36,12 +46,28 @@ out = build / "wifi"
 if out.exists():
     shutil.rmtree(out)
 npk = packages / "wifi-qcom-be-7.25.3-arm64.npk"
-if not npk.is_file():
-    sys.exit(f"Missing {npk}")
-with tempfile.TemporaryDirectory(dir=build) as tmp:
-    work = Path(tmp)
-    qcom = work / "qcom"
-    unpack(npk, qcom)
+cache_qcom = cache / "wifi-qcom-be"
+if npk.is_file():
+    with tempfile.TemporaryDirectory(dir=build) as tmp:
+        work = Path(tmp)
+        qcom = work / "qcom"
+        unpack(npk, qcom)
+        map_radios(qcom / HELPER)
+        shutil.copytree(qcom, out / "wifi-qcom-be")
+elif (cache_qcom / HELPER).is_file() and (cache_qcom / "lib/bdwlan/regdb.bin").is_file():
+    helper = cache_qcom / HELPER
+    regdb = cache_qcom / "lib/bdwlan/regdb.bin"
+    if hashlib.sha256(helper.read_bytes()).hexdigest() != "80532e0fb26aea5e413ec98381f06493eccaff5251f8871458c260ddd6b826bf":
+        sys.exit("Invalid cached localphy-qcom-be")
+    if hashlib.sha256(regdb.read_bytes()).hexdigest() != "78122bcdab06d9446de6cfd78a2b791c5610021f1998ccc7d33ca6e7f5889288":
+        sys.exit("Invalid cached Qualcomm regdb")
+    qcom = out / "wifi-qcom-be"
+    qcom.mkdir(parents=True)
+    (qcom / HELPER).parent.mkdir(parents=True, exist_ok=True)
+    (qcom / "lib/bdwlan").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(helper, qcom / HELPER)
+    shutil.copy2(regdb, qcom / "lib/bdwlan/regdb.bin")
     map_radios(qcom / HELPER)
-    shutil.copytree(qcom, out / "wifi-qcom-be")
+else:
+    sys.exit(f"Missing {npk} and verified wifi-qcom-be cache")
 shutil.copy2(Path(__file__).with_name("start.sh"), out / "start.sh")

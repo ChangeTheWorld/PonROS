@@ -56,8 +56,18 @@ def verify(path, digest):
         sys.exit(f"Firmware checksum mismatch for {path.name}: {actual}")
 
 
+CACHE_ALIASES = {
+    "ath12k/QCN9274/hw2.0/firmware-2.bin":
+        "ath12k/QCN9274/hw2.0/zte-g7715v5/firmware-2.bin",
+    "ath12k/QCN9274/hw2.0/regdb.bin":
+        "ath12k/QCN9274/hw2.0/zte-g7715v5/regdb.bin",
+}
+
 def fetch(cache, name, digest, url, local_source, zwrt):
     path = cache / name
+    alias = cache / CACHE_ALIASES[name] if name in CACHE_ALIASES else None
+    if not path.is_file() and alias is not None and alias.is_file():
+        shutil.copyfile(alias, path)
     if path.is_file():
         verify(path, digest)
         return path

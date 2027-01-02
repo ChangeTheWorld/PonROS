@@ -26,8 +26,7 @@ DRIVER_SYMBOLS := zx279133_topcrm_clk_probe zx279133_clk_probe zx279133_pinctrl_
                   zx279133_woe_probe zx279133_qca_woe_init zte_woe_register_wifi_ops \
                   zte_nppt_woe_setup_ft zx279133_flow_block_cb zx279133_fast_stats_read \
                   zx279133_fnoffload_init ros_nppt_flowtable ros_flow_init \
-                  ath12k_woe_pool_init ath12k_woe_rx_prepare ath12k_woe_tx_complete \
-                  ath12k_wifi7_net_setup_tc mt7915_zte_woe_init mt7915_zte_woe_attach_queues
+                  mt7915_zte_woe_init mt7915_zte_woe_attach_queues
 
 .PHONY: zte-firmware
 zte-firmware:
