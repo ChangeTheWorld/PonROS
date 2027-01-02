@@ -13,41 +13,32 @@ import sys
 import tempfile
 
 ZWRT_REV = "7f836f1cc6b18e57b49e59a915d069b2a87bf9d5"
+LINUX_FIRMWARE_TAG = "20261019"
+WIRELESS_REGDB_TAG = "master-2026-09-03"
 NPU_SOURCE = "package/firmware/zte/flies/zx279133-npu.bin"
 NPU_SHA256 = "056da8ecb66d8aa13248eb974a87b81ad97d96507fc5c526edbe2b98cc992b40"
 
-# These are public board and regulatory files.  The calibration file is not a
-# build input and must never be copied from a local ZWRT overlay.
+# Public upstream firmware and regulatory databases with pinned tags and SHA-256
+# checksums. Per-unit RF calibration (cal-pci-*.bin / board.bin) is read from
+# the router's read-only mtd:wlan JFFS2 partition at runtime by wifi/start.sh,
+# and regdb.bin comes from RouterOS's wifi-qcom-be package.
 FILES = {
-    "ath12k/QCN9274/hw2.0/regdb.bin": (
-        "3b064e269c22861ca80b2c2052df28b0d414344ba810b47b302eecbfb0310eb9",
-        f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/files/lib/firmware/ath12k/QCN9274/hw2.0/zte-g7715v5/regdb.bin",
-        "files/lib/firmware/ath12k/QCN9274/hw2.0/zte-g7715v5/regdb.bin",
-    ),
-    "ath12k/QCN9274/hw2.0/board-2.bin": (
-        "7a2808109f07294bea19fa3eb3212886291dd39ac78f1aebd211dc5814daeb5a",
-        f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/files/lib/firmware/ath12k/QCN9274/hw2.0/board-2.bin",
-        "files/lib/firmware/ath12k/QCN9274/hw2.0/board-2.bin",
+    "ath12k/QCN9274/hw2.0/firmware-2.bin": (
+        "5115c1c1e91278f0c50dcf2bbdacf9ba666cd5e99d225005c4d462d234deebfc",
+        f"https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/ath12k/QCN9274/hw2.0/firmware-2.bin?h={LINUX_FIRMWARE_TAG}",
+        "files/lib/firmware/ath12k/QCN9274/hw2.0/firmware-2.bin",
     ),
     "regulatory.db": (
         "7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641",
-        f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/files/lib/firmware/regulatory.db",
+        f"https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git/plain/regulatory.db?h={WIRELESS_REGDB_TAG}",
         "files/lib/firmware/regulatory.db",
     ),
     "regulatory.db.p7s": (
         "50332f0db09b8bcc719235ec4985c27377f2cc2f42abb7b5dcf951866c5a888a",
-        f"https://raw.githubusercontent.com/fxfall/ZWRT/{ZWRT_REV}/files/lib/firmware/regulatory.db.p7s",
+        f"https://git.kernel.org/pub/scm/linux/kernel/git/wens/wireless-regdb.git/plain/regulatory.db.p7s?h={WIRELESS_REGDB_TAG}",
         "files/lib/firmware/regulatory.db.p7s",
     ),
 }
-
-# RouterOS supplies this Qualcomm firmware in the public wifi-qcom-be package.
-# Keep the URL pinned so CI never silently picks a different payload.
-FILES["ath12k/QCN9274/hw2.0/firmware-2.bin"] = (
-    "5115c1c1e91278f0c50dcf2bbdacf9ba666cd5e99d225005c4d462d234deebfc",
-    "https://raw.githubusercontent.com/Enceka/routeros-firmware/7.25.3/ath12k/QCN9274/hw2.0/firmware-2.bin",
-    "files/lib/firmware/ath12k/QCN9274/hw2.0/firmware-2.bin",
-)
 
 
 def verify(path, digest):
@@ -59,8 +50,6 @@ def verify(path, digest):
 CACHE_ALIASES = {
     "ath12k/QCN9274/hw2.0/firmware-2.bin":
         "ath12k/QCN9274/hw2.0/zte-g7715v5/firmware-2.bin",
-    "ath12k/QCN9274/hw2.0/regdb.bin":
-        "ath12k/QCN9274/hw2.0/zte-g7715v5/regdb.bin",
 }
 
 def fetch(cache, name, digest, url, local_source, zwrt):
