@@ -102,6 +102,8 @@ jobs:
             make O=/tmp/probe/build -j"$(nproc)" Image zte/zx279133-star-sg350h.dtb >> /tmp/probe/build.log 2>&1
             rc=$?
           fi
+          cp /tmp/probe/build/.config /tmp/probe/final.config 2>/dev/null || true
+          cp /tmp/probe/build/include/config/kernel.release /tmp/probe/kernel.release 2>/dev/null || true
           echo "$rc" > /tmp/probe/build.rc
           exit 0
 
@@ -122,8 +124,11 @@ jobs:
               sed 's/^/- /' /tmp/probe/failed.txt
             fi
             echo "- Build exit code: $rc"
+            echo "- Kernel release: $(cat /tmp/probe/kernel.release 2>/dev/null || echo unknown)"
             if [ "$rc" -eq 0 ]; then
               echo "- Result: **Image and zx279133-star-sg350h.dtb built successfully**"
+              echo "- Image: $(stat -c '%s bytes' /tmp/probe/build/arch/arm64/boot/Image 2>/dev/null || echo missing)"
+              echo "- DTB: $(stat -c '%s bytes' /tmp/probe/build/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dtb 2>/dev/null || echo missing)"
             else
               echo "- Result: **build failed** (see footer)"
             fi
@@ -138,7 +143,11 @@ jobs:
           } > docs/porting/zte-kernel-build-probe.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp /tmp/probe/final.config docs/porting/zte-kernel-build.config 2>/dev/null || true
           git add docs/porting/zte-kernel-build-probe.md
+          if [ -f docs/porting/zte-kernel-build.config ]; then
+            git add docs/porting/zte-kernel-build.config
+          fi
           if git diff --cached --quiet; then
             echo "No build report changes"
             exit 0
