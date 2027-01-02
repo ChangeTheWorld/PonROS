@@ -20,6 +20,11 @@ static const char *env(const char *key, const char *fallback) {
     return v && *v ? v : fallback;
 }
 static bool sim(void) { return !strcmp(env("PON_SIM", "0"), "1"); }
+static bool zte_backend(void) {
+    const char *forced = getenv("PON_BACKEND");
+    return (forced && !strcmp(forced, "zte")) || access(BASE "zte-ponctl", X_OK) == 0 ||
+           access(SYSFS "kernel/debug/zx279133_pon/status", R_OK) == 0;
+}
 static const char *conf_path(void) { return env("PON_CONF_PATH", "/flash/rw/pon.conf"); }
 static const char *vlan_path(void) { return env("PON_SIM_VLANS_PATH", "/tmp/pon-sim-vlans.json"); }
 static const char *value(Json *j, const char *key) {
@@ -173,6 +178,28 @@ static Json *config_load(void) {
     str(o, "firmware_version", "");
     str(o, "chipset_id", "");
     str(o, "ge_ports", "1");
+    if (zte_backend()) {
+        FILE *zf = fopen(conf_path(), "re");
+        char line[512], key[64], val[256];
+        while (zf && fgets(line, sizeof(line), zf)) {
+            if (sscanf(line, "option %63s %255s", key, val) != 2)
+                continue;
+            char *v = val;
+            if (*v == '\'' || *v == '"') {
+                v++;
+                char *end = strrchr(v, v[-1] == '\'' ? '\'' : '"');
+                if (end) *end = 0;
+            }
+            if (!strcmp(key, "mode")) cJSON_SetValuestring(get(x, "mode"), v);
+            else if (!strcmp(key, "serial_number") || !strcmp(key, "sn")) cJSON_SetValuestring(get(x, "serial_number"), v);
+            else if (!strcmp(key, "registration_id") || !strcmp(key, "reg_id")) cJSON_SetValuestring(get(x, "registration_id"), v);
+            else if (!strcmp(key, "vendor_id")) { cJSON_SetValuestring(get(m, "vendor_id"), v); cJSON_SetValuestring(get(o, "vendor_id"), v); }
+            else if (!strcmp(key, "loid")) { cJSON_SetValuestring(get(m, "loid"), v); cJSON_SetValuestring(get(o, "loid"), v); }
+            else if (!strcmp(key, "loid_password")) { cJSON_SetValuestring(get(m, "loid_password"), v); cJSON_SetValuestring(get(o, "loid_password"), v); }
+        }
+        if (zf) fclose(zf);
+        return cfg;
+    }
     FILE *f = fopen(conf_path(), "re");
     if (!f) {
         if (errno == ENOENT)
@@ -760,6 +787,7 @@ static void rates(Json *dp, const char *dir) {
     last = now;
 }
 static bool control_available(void) {
+    if (zte_backend()) return access(BASE "zte-ponctl", X_OK) == 0 || access("/dev/zte-pon", F_OK) == 0;
     return sim() || (!access(BASE "bin/ponctl", X_OK) && !access(BASE "apply.sh", R_OK));
 }
 
