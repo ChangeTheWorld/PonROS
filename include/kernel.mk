@@ -6,6 +6,7 @@ KERNEL_DEFCONFIG ?= qemu_ros_defconfig
 KERNEL_CONFIG_TARGETS ?= $(if $(filter airoha,$(KERNEL_PLATFORM)),an7581_ros.config)
 KERNEL_RELEASE ?= 7.4.0
 KERNEL_IMAGE_REL ?= arch/$(KERNEL_ARCH)/boot/Image
+KERNEL_MAKE_TARGETS ?= Image modules
 KERNEL_DTB_DIR ?= arch/$(KERNEL_ARCH)/boot/dts/$(BOARD)
 KERNEL_ALL_BUILTIN ?= $(if $(filter airoha,$(KERNEL_PLATFORM)),1)
 KERNEL_DTB_CHECK ?= $(if $(filter airoha,$(KERNEL_PLATFORM)),1)
@@ -30,6 +31,9 @@ ifeq ($(KERNEL_SRC),)
 		git -C "$(LINUX)" fetch --depth 1 "$(KERNEL_GIT_URL)" "$(KERNEL_GIT_REV)"
 	git -C "$(LINUX)" checkout -q --detach "$(KERNEL_GIT_REV)"
 endif
+ifneq ($(strip $(KERNEL_PREPARE_SCRIPT)),)
+	bash "$(KERNEL_PREPARE_SCRIPT)" "$(LINUX)" "$(DL_DIR)"
+endif
 	test -f "$(LINUX)/arch/$(KERNEL_ARCH)/configs/$(KERNEL_DEFCONFIG)"
 	mkdir -p "$(OBJ)" "$(OUT)"
 	$(KMAKE) $(KERNEL_DEFCONFIG)
@@ -43,7 +47,7 @@ endif
 	for item in $(BUILTINS); do grep -Fx "CONFIG_$$item=y" "$(OBJ)/.config"; done
 
 kernel: prepare
-	$(KMAKE) -j$(JOBS) Image modules $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
+	$(KMAKE) -j$(JOBS) $(KERNEL_MAKE_TARGETS) $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
 	grep -Fx '$(KERNEL_RELEASE)' "$(OBJ)/include/config/kernel.release"
 ifeq ($(KERNEL_ALL_BUILTIN),1)
 	test -z "$$(grep '=m$$' "$(OBJ)/.config")"

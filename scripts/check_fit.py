@@ -8,8 +8,9 @@ import sys
 import zlib
 
 image = Path(sys.argv[2])
-if image.stat().st_size >= 0x1000000:
-    sys.exit('AN7581 Image must be smaller than the 16 MiB bootm limit')
+max_image = int(sys.argv[4], 0) if len(sys.argv) > 4 else 0x1000000
+if image.stat().st_size >= max_image:
+    sys.exit(f'Kernel Image must be smaller than {max_image} bytes')
 directory = Path(sys.argv[1])
 fit = directory / (sys.argv[3] if len(sys.argv) > 3 else 'ramboot.itb')
 components = [('kernel-1', 'Image.lzma'), ('initrd-1', 'initrd.cpio.xz'),
