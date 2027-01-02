@@ -1323,7 +1323,7 @@ static const char *write_split_kernel(const struct layout *l, const byte *data, 
     }
     if (!error && pos != size)
         error = "Kernel MTD has insufficient good blocks";
-    if (!error && fsync(fd))
+    if (!error && fsync(fd) && errno != EINVAL)
         error = "Cannot sync kernel MTD";
     free(page);
     close(fd);
