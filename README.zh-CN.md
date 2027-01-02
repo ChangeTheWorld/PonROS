@@ -4,6 +4,8 @@
 
 PonROS 将 **主线 Linux 7.4 内核** 与 **MikroTik RouterOS 7.25.3 (ARM64)** 结合，面向 **Airoha AN7581** 光猫/Wi-Fi 6 一体机（及 QEMU ARM64）构建单文件 RAMBoot 与 UBI/UBIFS 持久化 FIT 固件。
 
+此外还包含面向 **STAR SG350H（ZTE ZX279133）** 的实验性 RAMBoot 启动目标；当前已验证范围和剩余工作见 [ZTE 目标说明](target/linux/zte/README.md)。
+
 - **默认分支 — `ros/7.4-mainline`**：主线 Linux 7.4 内核（`Enceka/kernel-an758x@ros/7.4-mainline`），全内建 AN7581 PON/Wi-Fi/PPE/WED/NPU 驱动与完整硬件卸载。
 - **旧版归档 — `ros/5.6.3`**：原 Linux 5.6.3 内核分支（`Enceka/kernel-an758x@ros/5.6.3`）。
 
@@ -32,6 +34,9 @@ PonROS 将 **主线 Linux 7.4 内核** 与 **MikroTik RouterOS 7.25.3 (ARM64)** 
 | `airoha/an7581` | `h3c_hm2004-du` | HM2004-DU — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON（SPI-NAND） | 已测试 | `ramboot.itb`, `sysupgrade.itb` |
 | `airoha/an7581` | `znxt_zn515xg-d` | ZN515XG-D — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON（SPI-NAND） | 未经测试 | `ramboot.itb`, `sysupgrade.itb` |
 | `armsr/generic` | `qemu_virt` | QEMU ARM64 virt（PCI 与 MMIO 冒烟验证） | 已测试（CI） | `kernel.bin`, `initramfs.cpio.xz` |
+| `zte/zx279133` | `star_sg350h` | STAR SG350H — ZX279133（2× Cortex-A53）、512 MiB RAM、256 MiB NAND、10G PON、1× 2.5G GPY211C + 3×GE | 实验性 RAMBoot 启动目标（CI 可构建，未实机验证） | `ramboot.itb` |
+
+> **实验性 SG350H 目标：** `zte/zx279133` / `star_sg350h` 使用 `Enceka/kernel-onutik` 的 Linux 7.4 内核并叠加 OpenONU ZTE 7.4 补丁栈中可干净应用的部分。该目标**尚未在 SG350H 实机上启动**；ZTE 以太网/PON 用户态对接与 `zxboot`/UBI 持久化仍待完成。详见 [target/linux/zte/README.md](target/linux/zte/README.md) 与 [SG350H 移植调研](docs/porting/star-sg350h.md)。
 
 日常配置指南（PON 拨号与 VLAN、IPv6 与 PPE 硬件卸载、NAT1 / Full-Cone、纯无线硬件卸载）见 [PonROS 实用配置手册](docs/manual/README.md)。
 
@@ -62,6 +67,8 @@ make PROFILE=fiberhome_hg5585f-ct JOBS=8
 
 亦支持预设文件（`make CONFIG=configs/h3c_hm2004-du.config`）与 QEMU 双总线网络冒烟测试（`make test-qemu`）。产物输出在 `bin/targets/<board>/<subtarget>/`。
 
+实验性 STAR SG350H RAMBoot 构建使用 `make CONFIG=configs/star_sg350h.config`。内核树从固定的 `Enceka/kernel-onutik` 修订拉取，由 `target/linux/zte/prepare-kernel.sh` 准备；当前只生成 `ramboot.itb`。
+
 ---
 
 ## 启动与升级
@@ -79,6 +86,8 @@ bootm $loadaddr
 ```
 
 首次启动自动将 `ether2`–`ether4` 加入 `bridge` 并开启 `192.168.9.1/24` DHCP，`ether1`（2.5G）保留在网桥外供自行配置，无线默认启用 `2.4G`（`PonROS`）与 `5G`（`PonROS_5G`）。
+
+实验性 SG350H 目标在 ZWRT 文档中的 TFTP 启动方式为 `tftpboot 0x88000000 <fit-file>` 后执行 `bootm 0x88000000`。本项目尚未在 SG350H 实机上验证该启动路径，详见 [调研文档](docs/porting/star-sg350h.md)。
 
 ### 持久化安装与在线升级
 

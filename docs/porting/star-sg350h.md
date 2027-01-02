@@ -1,10 +1,12 @@
 # STAR SG350H（锐捷 SG350H / ZX279133）PonROS 移植调研
 
-状态：**调研完成，尚未完成内核移植，当前不可启动 RouterOS**
+状态：**实验性 RAMBoot 构建目标已接入并通过 CI 构建；尚未实机启动验证，暂不可视为可用的 RouterOS 移植**
 
 本文记录从 [`fxfall/ZWRT`](https://github.com/fxfall/ZWRT) 的 SG350H 实现中提取的硬件与软件事实，以及 PonROS 移植到该平台需要跨越的工作。目标机型为 STAR SG350H，兼容 SG351 / SG350 v1.1。
 
 > **2027-01-02 补充**：调研中发现 [`OpenONU/OpenONU`](https://github.com/OpenONU/OpenONU) 已经把 ZWRT 的 ZTE 支持前移到 **Linux 7.4**，并直接包含 SG350H（`star_sg350h`）profile、SG350H DTS 和 `target/linux/zte/patches-7.4`。它仍是一个 OpenWrt 固件项目而不是 RouterOS 内核，但比从 ZWRT 的 Linux 7.3 补丁起手更接近 `kernel-onutik` 的 7.4 基线。后续内核工作应优先评估 OpenONU 的 ZTE 7.4 补丁栈（见第 4 节路线 A′），而不是先做 7.3→7.4 的机械前移。
+>
+> **2027-01-02 实现进度**：`port/star-sg350h` 已新增实验性 `target/linux/zte`（`zx279133` / `star_sg350h`），可从 `Enceka/kernel-onutik` + OpenONU ZTE 7.4 补丁构建 `ramboot.itb`。该产物**尚未在实机启动**，网络/PON 与持久化仍未对接；详见第 9 节。
 
 ## 1. 目标硬件
 
@@ -214,12 +216,15 @@ OpenONU 参考快照（本次核对）：`OpenONU/OpenONU@aef5fc5599e4bac2e1719e
 | `KERNEL_DEFCONFIG` | `qemu_ros_defconfig` | 内核 defconfig 名 |
 | `KERNEL_CONFIG_TARGETS` | Airoha 为 `an7581_ros.config` | 额外的内核配置片段/目标 |
 | `KERNEL_RELEASE` | `7.4.0` | 校验 `include/config/kernel.release` |
+| `KERNEL_MAKE_TARGETS` | `Image modules` | 传给内核 `make` 的构建目标（ZTE 为 `Image`） |
+| `KERNEL_PREPARE_SCRIPT` | 空 | 内核编译前的自定义准备脚本（ZTE 用于应用 OpenONU 补丁栈） |
 | `KERNEL_DTB_DIR` | `arch/arm64/boot/dts/$(BOARD)` | DTB 输出目录 |
 | `KERNEL_ALL_BUILTIN` | Airoha 为 `1` | 是否强制没有 `=m` 模块并检查 `nf_conntrack/nf_nat` helper |
 | `KERNEL_DTB_CHECK` | Airoha 为 `1` | 是否运行 Airoha 专用 `scripts/check_dtb.py` |
 | `KERNEL_DRIVER_SYMBOLS` | `DRIVER_SYMBOLS` | 需要出现在 `System.map` 的符号 |
 | `KERNEL_BUILTINS` | 空 | 目标平台额外要求内建的配置项 |
 | `FIT_BOOTARGS` | Airoha `ros_ppe...` 参数 | 追加到 FIT `/chosen/bootargs` 的平台参数 |
+| `KERNEL_IMAGE_LIMIT` | `0x1000000` | `check_fit.py` 允许的最大未压缩 Image 字节数（ZTE 为 `0x1f80000`） |
 | `RAMBOOT_UBI_READONLY` | `1` | 是否在 ramboot DTB 中把 UBI 节点标为只读 |
 
 ZTE 目标将来可以通过设置自己的 `KERNEL_PLATFORM := zte`、defconfig、DTB 目录和 `FIT_BOOTARGS` 接入；`UBI_NODE`、`KERNEL_DTB_CHECK` 等需要针对 `zx279133` 的布局另行实现，不能直接复用 AN7581 的值。
@@ -247,3 +252,22 @@ ZWRT 提供了第 1 项和大量板级事实，但没有提供 2、3、4。本�
 - [ZTE PON 用户态](https://github.com/fxfall/ZWRT/tree/master/package/zte/zte-pon-tools)
 - [PonROS](https://github.com/Enceka/PonROS)
 - [kernel-onutik](https://github.com/Enceka/kernel-onutik)
+
+## 9. 当前实现进度（2027-01-02）
+
+`port/star-sg350h` 分支已实现实验性 RAMBoot 构建目标：
+
+- `target/linux/zte/Makefile` 固定 `Enceka/kernel-onutik@6a8d1f0938d8a59763836833ca5e4c9eda288af7`；
+- `target/linux/zte/prepare-kernel.sh` 拉取 `OpenONU/OpenONU@aef5fc5599e4bac2e1719e279bd0cce956f18c8a`，复制 `zx279133-star-sg350h.dts` 等板级文件与 `zx279133-npu.bin` 固件，并且只应用 dry-run 与正式应用均成功的 ZTE 7.4 补丁；
+- 探测结果：89 个 OpenONU ZTE 7.4 补丁中 54 个可完整应用，35 个需要人工语义合并（NAND/MTD/UBI、RTL8221B、flowtable/NPU 及部分后期板级功能）。详见 `docs/porting/zte-kernel-probe.md` 和 `docs/porting/zte-kernel-build-probe.md`；
+- 生成的 `zx279133_ros_defconfig` 合并了 RouterOS 兼容配置（`CONFIG_ROUTEROS_COMPAT=y`、`CONFIG_PPP=y`、`CONFIG_PPPOE=y`、`CONFIG_WIREGUARD=y`）与 ZTE 7.4 平台配置；当前禁用未使用的 `CONFIG_REALTEK_PHY`；
+- 构建入口：`make CONFIG=configs/star_sg350h.config`（Firmware CI 的 `star_sg350h` 矩阵任务）；产物为 `bin/targets/zte/zx279133/ponros-7.25.3-zte-zx279133-star_sg350h-ramboot.itb`，同时生成 ABI 日志与 `sha256sums`；
+- 已验证的构建参数：`LOADADDR/ENTRY=0x80200000`、`FIT_BOOTARGS=console=ttyAMA0,115200`，构建出的内核 Image 为 23,990,784 字节，DTB 为 23,801 字节；仅生成 `ramboot.itb`，未启用 `sysupgrade.itb`。
+
+**尚未完成 / 未验证**：
+
+1. 尚未在 SG350H 实机上通过串口/TFTP 启动，没有启动日志；原厂 U-Boot 是否接受该 FIT（`tftpboot 0x88000000` + `bootm 0x88000000`）仍需实测。
+2. 35 个被跳过的补丁以及 ZTE NNP/PON 驱动与 RouterOS 的对接尚未完成；RouterOS 不会仅凭当前内核自动出现 ZTE 端口。
+3. `zte-pond` / `/dev/zte-pon` 与 OMCI/OAM 适配、PON 校准读取尚未完成。
+4. `zxboot` 的 `kernel1` FIT 槽 / `ubiconcat0+ubiconcat1` 持久化与 sysupgrade 尚未实现。
+5. 除串口、内存、时钟、中断等基础部分外，2.5G GPY211C、3×1G、USB、LED 等外设尚未实机验证。

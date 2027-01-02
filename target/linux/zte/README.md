@@ -23,11 +23,21 @@ stored as `zx279133_ros_defconfig`.
 Build:
 
 ```sh
-make PROFILE=star_sg350h
+make CONFIG=configs/star_sg350h.config
 ```
 
 The only image produced is `ramboot.itb`; `sysupgrade.itb` is intentionally
 not enabled until the `zxboot` UBI/partition work is complete.
+
+## CI verification
+
+`make CONFIG=configs/star_sg350h.config` runs in the `Firmware` workflow's
+`star_sg350h` matrix job.  A successful build produces
+`bin/targets/zte/zx279133/ponros-7.25.3-zte-zx279133-star_sg350h-ramboot.itb`
+plus the ABI log and `sha256sums`; the workflow verifies the checksums and
+audits the image.  This proves compilation, FIT packaging and ABI checks only,
+not that the image boots on hardware.  The tested build produces a 23,990,784
+byte kernel Image and a 23,801 byte DTB.
 
 ## U-Boot RAMBoot
 

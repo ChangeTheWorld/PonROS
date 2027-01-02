@@ -4,6 +4,8 @@
 
 PonROS pairs a **mainline Linux 7.4** kernel with **MikroTik RouterOS 7.25.3 (ARM64)** to produce single-file RAMBoot and persistent UBI/UBIFS FIT images for **Airoha AN7581** optical / Wi-Fi 6 gateways (plus QEMU ARM64).
 
+An experimental RAMBoot bring-up target for **STAR SG350H (ZTE ZX279133)** is also included; see [ZTE target notes](target/linux/zte/README.md) for its current verified scope and remaining work.
+
 - **Default branch — `ros/7.4-mainline`**: Mainline Linux 7.4 kernel (`Enceka/kernel-an758x@ros/7.4-mainline`), built-in AN7581 PON/Wi-Fi/PPE/WED/NPU drivers, full L2/L3/Wi-Fi hardware offload.
 - **Legacy branch — `ros/5.6.3`**: Archive of the original Linux 5.6.3 kernel port (`Enceka/kernel-an758x@ros/5.6.3`).
 
@@ -32,6 +34,9 @@ PonROS pairs a **mainline Linux 7.4** kernel with **MikroTik RouterOS 7.25.3 (AR
 | `airoha/an7581` | `h3c_hm2004-du` | HM2004-DU — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON (SPI-NAND) | Tested | `ramboot.itb`, `sysupgrade.itb` |
 | `airoha/an7581` | `znxt_zn515xg-d` | ZN515XG-D — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON (SPI-NAND) | Untested | `ramboot.itb`, `sysupgrade.itb` |
 | `armsr/generic` | `qemu_virt` | QEMU ARM64 virt (PCI & MMIO smoke test) | Tested (CI) | `kernel.bin`, `initramfs.cpio.xz` |
+| `zte/zx279133` | `star_sg350h` | STAR SG350H — ZX279133 (2× Cortex-A53), 512 MiB RAM, 256 MiB NAND, 10G PON, 1× 2.5G GPY211C + 3×GE | Experimental RAMBoot bring-up (CI build, untested on hardware) | `ramboot.itb` |
+
+> **Experimental SG350H target:** the `zte/zx279133` / `star_sg350h` target builds a Linux 7.4 kernel from `Enceka/kernel-onutik` plus the cleanly-applying subset of OpenONU's ZTE 7.4 patch stack. It has not been booted on SG350H hardware; ZTE Ethernet/PON userspace integration and persistent `zxboot`/UBI support are still pending. See [target/linux/zte/README.md](target/linux/zte/README.md) and [the SG350H porting notes](docs/porting/star-sg350h.md).
 
 For day-to-day configuration (PON/PPPoE/VLAN, IPv6 & PPE offload, NAT1/Full-Cone, Wi-Fi peer offload), see [PonROS Configuration Manual (Chinese)](docs/manual/README.md).
 
@@ -62,6 +67,8 @@ make PROFILE=fiberhome_hg5585f-ct JOBS=8
 
 Preset configs (`make CONFIG=configs/h3c_hm2004-du.config`) and QEMU PCI/MMIO smoke tests (`make test-qemu`) are supported out of the box. Artifacts are written under `bin/targets/<board>/<subtarget>/`.
 
+For the experimental STAR SG350H RAMBoot build, use `make CONFIG=configs/star_sg350h.config`. Its kernel tree is fetched from the pinned `Enceka/kernel-onutik` revision and prepared by `target/linux/zte/prepare-kernel.sh`; only `ramboot.itb` is produced.
+
 ---
 
 ## Booting & Upgrading
@@ -79,6 +86,8 @@ bootm $loadaddr
 ```
 
 First boot configures `ether2`–`ether4` in `bridge` (`192.168.9.1/24` with DHCP), leaves `ether1` (2.5G) unbridged for custom WAN/LAN use, and brings up `2.4G` (`PonROS`) and `5G` (`PonROS_5G`).
+
+For the experimental SG350H target, ZWRT's notes load a FIT at `0x88000000` with `tftpboot 0x88000000 <fit-file>` then `bootm 0x88000000`. That path has not yet been verified on SG350H hardware in this project; see [the research notes](docs/porting/star-sg350h.md).
 
 ### Persistent Install & OTA Upgrade
 
