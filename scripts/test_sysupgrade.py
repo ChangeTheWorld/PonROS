@@ -133,7 +133,7 @@ def main():
             binary = args.binary or args.build_root / "airoha/an7581" / profile / "webui/onutik-sysupgrade"
             if not args.binary and not binary.exists():
                 binary = work / "onutik-sysupgrade"
-                subprocess.run(["make", "-sC", ROOT / "target/linux/airoha/webui/src",
+                subprocess.run(["make", "-sC", ROOT / "package/webui/src",
                                 f"OUT={work}", binary], check=True)
             image = args.bin_root / "targets/airoha/an7581" / f"onutik-7.25.3-airoha-an7581-{profile}-sysupgrade.itb"
             test(binary.resolve(), work, profile, image)

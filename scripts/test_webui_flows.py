@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SRC = Path(__file__).resolve().parents[1] / "target/linux/airoha/webui/src"
+SRC = Path(__file__).resolve().parents[1] / "package/webui/src"
 HARNESS = r"""
 #include "rest.c"
 #include "flows.c"

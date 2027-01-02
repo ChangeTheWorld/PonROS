@@ -9,7 +9,6 @@ define Device/zte_g7715v5
   ROS_EXTRA_PACKAGES := option
   WIFI_DIR := $(BOARD_DIR)/zx279133/wifi
   PON_DIR := $(BOARD_DIR)/zx279133/pon
-  WEBUI_DIR := $(BOARD_DIR)/../airoha/webui
   ROS_DEFCONF := $(BOARD_DIR)/defconf/zx279133-4port.rsc
   RAMBOOT_RO_NODES := /soc/spi@10d0f000/flash@0/partitions/partition@1700000 \
                       /soc/spi@10d0f000/flash@0/partitions/partition@2700000

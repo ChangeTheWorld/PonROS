@@ -11,8 +11,8 @@ import tempfile
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "target/linux/airoha/webui/src"
-PON_JS = ROOT / "target/linux/airoha/webui/assets/npu-cockpit.js"
+SRC = ROOT / "package/webui/src"
+PON_JS = ROOT / "package/webui/assets/npu-cockpit.js"
 ZTE_UCI = ROOT / "target/linux/zte/zx279133/pon/src/uci_cfg.c"
 HARNESS = r'''
 #define main daemon_main
