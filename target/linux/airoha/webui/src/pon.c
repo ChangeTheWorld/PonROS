@@ -954,25 +954,33 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
                         : ep && link ? "MPCP Registered"
                                      : value(reg, ep ? "mpcp_state" : "onu_state");
     str(line, "state", state);
+    bool has_signal = zte_backend() ? !strcmp(value(reg, "rx_los"), "0")
+                                    : truth(phy, "optical_signal");
     str(line, "state_desc",
-        !*mode                          ? "Laser off"
-        : !snapshot                     ? "Driver unavailable"
-        : !truth(phy, "optical_signal") ? "LOS"
-        : link                          ? "Online"
-                                        : value(phy, "lifecycle"));
-    copy(line, "optical_signal", get(phy, "optical_signal"));
-    copy(line, "onu_id", get(reg, "onu_id"));
-    copy(line, "llid", get(reg, "llid"));
+        !*mode      ? "Laser off"
+        : !snapshot ? "Driver unavailable"
+        : !has_signal ? "LOS"
+        : link        ? "Online"
+                      : value(phy, zte_backend() ? "init_stage" : "lifecycle"));
+    if (zte_backend()) {
+        flag(line, "optical_signal", has_signal);
+    } else {
+        copy(line, "optical_signal", get(phy, "optical_signal"));
+        copy(line, "onu_id", get(reg, "onu_id"));
+        copy(line, "llid", get(reg, "llid"));
+    }
     if (link && !started)
         started = time(NULL);
     if (!link)
         started = 0;
     num(line, "uptime_s", started ? time(NULL) - started : 0);
-    copy(opt, "rx_power_dbm", get(front, "rx_power_dbm"));
-    copy(opt, "tx_power_dbm", get(front, "tx_power_dbm"));
-    copy(opt, "temperature_c", get(front, "temperature_celsius"));
-    copy(opt, "voltage_v", get(front, "voltage_volts"));
-    copy(opt, "bias_ma", get(front, "tx_bias_ma"));
+    if (!zte_backend()) {
+        copy(opt, "rx_power_dbm", get(front, "rx_power_dbm"));
+        copy(opt, "tx_power_dbm", get(front, "tx_power_dbm"));
+        copy(opt, "temperature_c", get(front, "temperature_celsius"));
+        copy(opt, "voltage_v", get(front, "voltage_volts"));
+        copy(opt, "bias_ma", get(front, "tx_bias_ma"));
+    }
     if (has_frontend && !front)
         read_sysfs_ddm(fdir, opt, hw, true, false);
     flag(agent, "running", a != NULL);
