@@ -4,10 +4,10 @@ Repository: https://github.com/Enceka/ONUTik  ·  Kernel: https://github.com/Enc
 
 **English** | [简体中文](README.zh-CN.md)
 
-ONUTik pairs a **mainline Linux 7.4** kernel with **MikroTik RouterOS 7.25.3 (ARM64)** to produce single-file RAMBoot and persistent UBI/UBIFS FIT images for **Airoha AN7581** optical / Wi-Fi 6 gateways (plus QEMU ARM64).
+ONUTik combines a **mainline Linux 7.4** kernel with **MikroTik RouterOS 7.25.3 (ARM64)** to build RAMBoot and persistent upgrade images for Airoha AN7581, ZTE ZX279133, and ARM64 QEMU.
 
-- **Default branch — `ros/7.4-mainline`**: Mainline Linux 7.4 kernel (`Enceka/kernel-onutik@ros/7.4-mainline`), built-in AN7581 PON/Wi-Fi/PPE/WED/NPU drivers, full L2/L3/Wi-Fi hardware offload.
-- **Legacy branch — `ros/5.6.3`**: Archive of the original Linux 5.6.3 kernel port (`Enceka/kernel-onutik@ros/5.6.3`).
+- **Default branch — `ros/7.4-mainline`**: Mainline Linux 7.4 with RouterOS compatibility, PON, Wi-Fi, PPE, WED, NPU, and QCA-WOE support.
+- **Legacy branch — `ros/5.6.3`**: Archive of the original Linux 5.6.3 kernel port.
 
 ---
 
@@ -15,13 +15,12 @@ ONUTik pairs a **mainline Linux 7.4** kernel with **MikroTik RouterOS 7.25.3 (AR
 
 | Area | Stock RouterOS 7.x (ARM64) | ONUTik (`ros/7.4-mainline`) |
 | --- | --- | --- |
-| **Linux Kernel** | Vendor Linux 5.6.3 | Mainline **Linux 7.4** with `CONFIG_ROUTEROS_COMPAT` userspace compatibility layer |
-| **Hardware Support** | MikroTik RouterBOARD / CHR | **Airoha AN7581** gateways (4 boards: GPY211 / EN8811H 2.5G, MT7530 1G, PNAND / SPI-NAND) + QEMU virt |
-| **PON / Optical** | No AN7581 XPON support | Native **GPON / XG-PON / XGS-PON / EPON** (`airoha-xpon`, `EN7572` / `paged-bosa`, OMCI/OAM, `ponctl`, `airoha-pond`) |
-| **Hardware Offload** | Software forwarding / FastTrack on unsupported SoCs | **AN7581 Dual-PPE + 98K NPU + WED + L2/L3 Offload**: IPv4/IPv6 routed (incl. PPPoE/VLAN/PON), LAN↔LAN, LAN↔Wi-Fi, and Wi-Fi↔Wi-Fi (`5G↔5G` & `2.4G↔5G`) offload at <5% CPU while keeping RouterOS connection tracking & live rate/byte accounting |
-| **Wi-Fi 6 (MT7916)** | No AN7581 NPU/WED driver | Built-in **MT7916 DBDC** (`2.4G + 5G 160 MHz`, `mt76`/`mt7915e`) integrated into `/interface/wifi`, with hardened 98K NPU firmware (TDMA length guard, dual-core pipeline ordering, lock-10 enqueue serialization) and WED TX/SER recovery |
-| **Web Management** | Standard WebFig | WebFig with embedded **ONUTik Cockpit** tabs: **NPU Offload** (live PPE/WED/path telemetry), **PON** (optics/OMCI/VLAN), and **Firmware** (UBI OTA upgrade with `keep_config`) |
-| **Boot & Storage** | RouterBOOT / CHR image | Single-file FIT: non-destructive `ramboot.itb` and persistent UBI/UBIFS `sysupgrade.itb` (compatible with PonWrt flash layout) |
+| **Kernel** | Vendor Linux 5.6.3 | Mainline **Linux 7.4** + `CONFIG_ROUTEROS_COMPAT` |
+| **PON / Optical** | Vendor-specific support | **Airoha AN7581** with `airoha-xpon`, EN7572, and `airoha-pond`, plus **ZTE ZX279133** with GPON / XG-PON / XGS-PON / EPON / 10G-EPON through `zte-pond`, `zte-ponctl`, and `zte-pon-calibrate` |
+| **Hardware Offload** | Software forwarding or platform-specific FastTrack | **Airoha Dual-PPE + 98K NPU + WED** and **ZTE NNP + QCA-WOE** for IPv4/IPv6 routed traffic including PPPoE, VLAN, and PON, L2 bridge, LAN↔Wi-Fi, and Wi-Fi↔Wi-Fi peer offload at low CPU usage with RouterOS conntrack and live rate/byte accounting |
+| **Wi-Fi** | Vendor platform support | **Airoha MT7916 Wi-Fi 6 DBDC** through `mt76`/`mt7915e` with 98K NPU/WED, and **ZTE QCN9224/QCN9274 Wi-Fi 7** through `ath12k` + QCA-WOE. Runtime calibration is loaded from the read-only `wlan` partition. |
+| **Web Management** | Standard WebFig | Shared **ONUTik Cockpit** from `package/webui`, embedded in WebFig with **NPU Offload**, **PON**, and **Firmware** tabs for UBI / Split-UBI OTA with `keep_config` |
+| **Boot & Storage** | RouterBOOT or vendor image | Non-destructive `ramboot.itb` plus persistent UBI/UBIFS `sysupgrade.itb` for Airoha / PonWrt, and Split-UBI `sysupgrade.bin` for ZTE / ZWRT |
 
 ---
 
@@ -33,15 +32,16 @@ ONUTik pairs a **mainline Linux 7.4** kernel with **MikroTik RouterOS 7.25.3 (AR
 | `airoha/an7581` | `fiberhome_hg5585f-cu` | HG5585F-CU — 4×GE + MT7916 Wi-Fi 6 + PON (PNAND) | Untested | `ramboot.itb`, `sysupgrade.itb` |
 | `airoha/an7581` | `h3c_hm2004-du` | HM2004-DU — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON (SPI-NAND) | Tested | `ramboot.itb`, `sysupgrade.itb` |
 | `airoha/an7581` | `znxt_zn515xg-d` | ZN515XG-D — EN8811H 2.5G + 3×GE + MT7916 Wi-Fi 6 + EN7572 PON (SPI-NAND) | Untested | `ramboot.itb`, `sysupgrade.itb` |
-| `armsr/generic` | `qemu_virt` | QEMU ARM64 virt (PCI & MMIO smoke test) | Tested (CI) | `kernel.bin`, `initramfs.cpio.xz` |
+| `zte/zx279133` | `zte_g7715v5` | ZTE ZXHN G7715V5 — RTL8221B/ZX279201 2.5G + 3×GE + QCN9224/QCN9274 Wi-Fi 7 (`ath12k` + QCA-WOE) + ZX279133 PON (SPI-NAND) | Tested | `ramboot.itb`, `sysupgrade.bin` |
+| `armsr/generic` | `qemu_virt` | QEMU ARM64 virt (PCI & MMIO smoke test) | Tested in CI | `kernel.bin`, `initramfs.cpio.xz` |
 
-For day-to-day configuration (PON/PPPoE/VLAN, IPv6 & PPE offload, NAT1/Full-Cone, Wi-Fi peer offload), see [ONUTik Configuration Manual (Chinese)](docs/manual/README.md).
+For day-to-day configuration (PON/PPPoE/VLAN, IPv6 & hardware offload, NAT1/Full-Cone, Wi-Fi peer offload), see [ONUTik Configuration Manual (Chinese)](docs/manual/README.md).
 
 ---
 
 ## Building on Linux
 
-Tested on Ubuntu 24.04 (`x86_64` or native `arm64`). Both hosts produce `arm64` images.
+Tested on Ubuntu 24.04 on `x86_64` and native `arm64` hosts. Both produce `arm64` images.
 
 ```sh
 sudo apt-get update
@@ -52,46 +52,49 @@ sudo apt-get install -y build-essential git patch util-linux coreutils bc bison 
 sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross
 ```
 
-Clone the companion kernel repo beside `ONUTik` (or override `KERNEL_SRC=/path/to/kernel-onutik`):
+Clone the companion kernel repository beside `ONUTik`, or set `KERNEL_SRC=/path/to/kernel-onutik`:
 
 ```sh
 git clone -b ros/7.4-mainline https://github.com/Enceka/kernel-onutik.git ../kernel-onutik
 make prereq
 make list-devices
-make PROFILE=fiberhome_hg5585f-ct JOBS=8
-(cd bin/targets/airoha/an7581 && sha256sum -c sha256sums)
+make CONFIG=configs/zte_g7715v5.config JOBS=8
+make CONFIG=configs/h3c_hm2004-du.config JOBS=8
+make CONFIG=configs/qemu_virt.config JOBS=8
+make test-qemu
 ```
 
-Preset configs (`make CONFIG=configs/h3c_hm2004-du.config`) and QEMU PCI/MMIO smoke tests (`make test-qemu`) are supported out of the box. Artifacts are written under `bin/targets/<board>/<subtarget>/`.
+Preset configs cover the Airoha profiles, ZTE G7715V5, and QEMU. Artifacts are written under `bin/targets/<board>/<subtarget>/`.
 
 ---
 
 ## Booting & Upgrading
 
-### U-Boot RAMBoot (non-destructive)
+### U-Boot RAMBoot
 
-Serve `*-ramboot.itb` over TFTP on a Gigabit port (`lan2`–`lan4`, driven by U-Boot `airoha-gdm1`), break into U-Boot over 115200 8N1 serial, and boot:
+Serve the Airoha `*-ramboot.itb` or ZTE `*-ramboot.itb` over TFTP, interrupt U-Boot on the serial console, then verify and boot the image:
 
 ```text
 setenv serverip 192.168.1.2
 setenv ipaddr 192.168.1.1
-tftpboot $loadaddr onutik-7.25.3-airoha-an7581-fiberhome_hg5585f-ct-ramboot.itb
+tftpboot $loadaddr <ramboot-image>.itb
 iminfo $loadaddr
 bootm $loadaddr
 ```
 
-First boot configures `ether2`–`ether4` in `bridge` (`192.168.9.1/24` with DHCP), leaves `ether1` (2.5G) unbridged for custom WAN/LAN use, and brings up `2.4G` (`ONUTik`) and `5G` (`ONUTik_5G`).
+Airoha images use the PonWrt-compatible UBI layout. ZTE G7715V5 images use the ZWRT-compatible Split-UBI layout.
 
-### Persistent Install & OTA Upgrade
+### Persistent Install & WebFig OTA
 
-- Flash `*-sysupgrade.itb` from PonWrt (`sysupgrade -n`), via U-Boot UBI `fit` write (`ubi_write_production`), or through the ONUTik WebFig **Firmware** tab (`http://192.168.9.1/webfig/#Firmware`, supports `keep_config` OTA upgrades and switching back to PonWrt).
+- **Airoha**: install `*-sysupgrade.itb` from PonWrt with `sysupgrade -n`, through U-Boot UBI `fit` writing, or from the WebFig **Firmware** tab. OTA supports `keep_config` and switching back to PonWrt.
+- **ZTE G7715V5**: install `*-sysupgrade.bin` through ZWRT upgrade tooling or the WebFig **Firmware** tab. Split-UBI OTA supports `keep_config`.
 
 ---
 
 ## License & Third-Party Notices
 
 - **Original ONUTik code**: **GNU General Public License v2.0 only (`GPL-2.0-only`)** — see [LICENSE](LICENSE).
-- **Device Tree sources (DTS / DTSI)**: dual-licensed `GPL-2.0-only OR BSD-2-Clause` (per SPDX headers).
-- **Embedded WebUI JSON parser**: `target/linux/airoha/webui/src/cJSON.{c,h}` retains its original **MIT** license.
-- **RouterOS packages (`.npk`)**: MikroTik RouterOS is proprietary software of MikroTik SIA. This repository **does not contain or redistribute RouterOS binaries**; local builds package user-supplied `.npk` archives verbatim without modifying license validation.
-- **Vendor hardware firmware**: Airoha EN8811H (`EthMD32.*.bin`, `LICENSE.airoha`), AN7581 NPU / EN7572 firmware, and MediaTek MT7916 firmware are proprietary vendor blobs loaded from `/flash/onutik/wifi/firmware/` at runtime and are **not linked into `vmlinux`**.
+- **Device Tree sources (DTS / DTSI)**: dual-licensed `GPL-2.0-only OR BSD-2-Clause` according to their SPDX headers.
+- **Embedded WebUI JSON parser**: `package/webui/src/cJSON.{c,h}` retains its original **MIT** license.
+- **RouterOS packages (`.npk`)**: MikroTik RouterOS is proprietary software of MikroTik SIA. This repository does not contain or redistribute RouterOS binaries.
+- **Vendor hardware firmware**: Airoha EN8811H, AN7581 NPU / EN7572, MediaTek MT7916, ZTE ZX279133 NPU (`zx279133-npu.bin`), and Qualcomm `ath12k` firmware are vendor blobs loaded at runtime from `/flash/onutik/`. They are not linked into `vmlinux`, and per-unit Wi-Fi calibration remains on the router's read-only `wlan` partition.
