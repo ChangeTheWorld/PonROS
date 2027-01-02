@@ -624,8 +624,12 @@
     ponSaving = false;
   const ponModes = {
     "": "Disabled",
+    disabled: "Disabled",
+    gpon: "GPON",
     xgpon: "XG-PON",
     xgspon: "XGS-PON",
+    epon: "EPON",
+    "10gepon": "10G-EPON",
     "epon-10g-1g": "10G-EPON · 10G/1G",
     "epon-10g-10g": "10G-EPON · 10G/10G",
   };
@@ -686,7 +690,7 @@
         ? "O5 Online"
         : l.state === "MPCP Registered"
           ? l.state
-          : l.state.startsWith("O")
+            : String(l.state || "").startsWith("O")
             ? l.state + " Ranging"
             : l.state;
     $("#pon-overview").innerHTML = `<section class="npu-panel pon-hero">
@@ -893,7 +897,7 @@
           `<section class="npu-panel"><div class="npu-row"><h2>Event log</h2><b class="${s.line.state_desc === "LOS" ? "rose" : "blue"}">${esc(s.line.state)} · ${esc(s.line.state_desc)}</b></div>
             ${ponTable(
               ["Sequence", "Time", "Protocol", "Level", "Message"],
-              s.events
+              (s.events || [])
                 .slice()
                 .reverse()
                 .map((e) =>
@@ -984,8 +988,8 @@
       </div>
       <div id="fw-banner" role="status" hidden></div>
       <section class="npu-panel fw-stack"><h2>Firmware Upgrade</h2>
-        <label id="fw-drop">${uploadIcon}<strong>Drop a .itb image here</strong>
-          <input id="fw-file" type="file" accept=".itb" aria-label="Choose firmware image"></label>
+          <label id="fw-drop">${uploadIcon}<strong>Drop a firmware image here</strong>
+          <input id="fw-file" type="file" accept=".itb,.bin" aria-label="Choose firmware image"></label>
         <progress id="fw-progress" max="100" value="0" hidden></progress>
         <div id="fw-verify" class="fw-stack" hidden>
           <div class="npu-row"><h2>Image Verification</h2><strong id="fw-badge"></strong></div>
@@ -1111,8 +1115,8 @@
 
   function stage(file) {
     if (working || readOnly || !file) return;
-    if (!/\.itb$/i.test(file.name) || file.size < 4 * 1048576 || file.size > 60 * 1048576) {
-      showImage(null, "Select a .itb image between 4 and 60 MiB.");
+    if (!/\.(itb|bin)$/i.test(file.name) || file.size < 4 * 1048576 || file.size > 60 * 1048576) {
+      showImage(null, "Select a firmware image between 4 and 60 MiB.");
       return;
     }
     if (!auth) promptLogin(() => perform("stage", file));
