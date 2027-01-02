@@ -6,7 +6,7 @@ LOADADDR := 0x80200000
 # applies cleanly is accepted by prepare-kernel.sh.
 KERNEL_PLATFORM := zte
 KERNEL_DEFCONFIG := zx279133_ros_defconfig
-KERNEL_RELEASE := 7.4.0+
+KERNEL_RELEASE := 7.4.0
 KERNEL_DTB_DIR := arch/arm64/boot/dts/zte
 KERNEL_MAKE_TARGETS := Image
 KERNEL_PREPARE_SCRIPT := $(CURDIR)/target/linux/zte/prepare-kernel.sh
