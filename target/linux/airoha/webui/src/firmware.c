@@ -686,9 +686,11 @@ static byte *inspect_snapshot(const char *path, const char *override, struct fw_
         byte *kernel, *root;
         size_t kernel_size, root_size;
         if (split_members(data, info->size, &kernel, &kernel_size, &root, &root_size)) {
-            info->needs_resize = l->rootfs.id < 0 || l->rootfs.blocks < blocks(root_size, l->leb);
+            counter need = blocks(root_size, l->leb);
+            counter avail_all = l->avail + l->rootfs.blocks + l->root.blocks;
+            info->needs_resize = l->rootfs.id < 0 || l->rootfs.blocks < need;
             info->enough_space = l->leb &&
-                l->avail + l->rootfs.blocks >= blocks(root_size, l->leb) + blocks(16 * MIB, l->leb);
+                (!info->needs_resize || avail_all >= need + blocks(16 * MIB, l->leb));
         }
     }
     return data;
@@ -853,12 +855,17 @@ void fw_status(FILE *out) {
         fputs(buf, out);
     else
         fputs("null", out);
-    struct layout l;
+    struct layout l = {0};
     bool available = scan(&l);
+    if (zte_board() || (!l.fip && !l.factory &&
+                        mtd_partition("kernel", NULL, NULL) && mtd_partition("ubi", NULL, NULL)))
+        available = split_layout(&l);
+    counter img_blocks = l.split ? l.rootfs.blocks : l.fit.blocks;
+    counter img_data = l.split ? l.rootfs.data : l.fit.data;
     fprintf(out,
             ",\"ubi\":{\"available\":%s,\"leb_size\":%llu,\"avail_bytes\":%llu,\"fit_bytes\":%llu,"
             "\"fit_data_bytes\":%llu,\"rootfs_data_bytes\":%llu},\"staged\":",
-            boolean(available), l.leb, l.avail * l.leb, l.fit.blocks * l.leb, l.fit.data,
+            boolean(available), l.leb, l.avail * l.leb, img_blocks * l.leb, img_data,
             l.root.blocks * l.leb);
     staged_json(out);
     fputc('}', out);
@@ -1079,7 +1086,7 @@ static bool remove_volume(int fd, int id, const char *name) {
 static int create_volume(int fd, const char *name, counter bytes) {
     struct ubi_mkvol_req req = {
         .vol_id = UBI_VOL_NUM_AUTO, .alignment = 1, .bytes = bytes, .vol_type = UBI_DYNAMIC_VOLUME};
-    if (!bytes || (strcmp(name, "fit") && strcmp(name, "rootfs_data")))
+    if (!bytes || (strcmp(name, "fit") && strcmp(name, "rootfs") && strcmp(name, "rootfs_data")))
         return -1;
     req.name_len = strlen(name);
     strcpy(req.name, name);
@@ -1365,20 +1372,23 @@ static const char *verify_split_kernel(const struct layout *l, const byte *expec
 
 static const char *update_split_rootfs(int fd, struct layout *l, const byte *root, size_t size,
                                        bool keep) {
-    if (!l->leb || !l->avail)
+    if (!l->leb)
         return "Cannot inspect split UBI";
     counter need = blocks(size, l->leb);
     bool recreate = l->rootfs.id < 0 || l->rootfs.blocks < need;
     if (recreate) {
+        counter target = blocks(size + 4 * MIB, l->leb);
         counter free_after = l->avail + l->rootfs.blocks;
         if (free_after < need + blocks(16 * MIB, l->leb))
             return "Insufficient UBI space for rootfs_data";
+        if (free_after < target + blocks(16 * MIB, l->leb))
+            target = need;
         if (l->rootfs.id >= 0 && !remove_volume(fd, l->rootfs.id, "rootfs"))
             return "Cannot remove rootfs";
-        l->rootfs.id = create_volume(fd, "rootfs", need * l->leb);
+        l->rootfs.id = create_volume(fd, "rootfs", target * l->leb);
         if (l->rootfs.id < 0)
             return "Cannot create rootfs";
-        l->rootfs.blocks = need;
+        l->rootfs.blocks = target;
     }
     int rootfd = ubi_open_named(l->rootfs.id, "rootfs", O_RDWR);
     if (rootfd < 0)
@@ -1419,6 +1429,8 @@ static const char *wipe_split_rootfs_data(int fd, struct layout *l) {
     if (l->root.id >= 0 && !remove_volume(fd, l->root.id, "rootfs_data"))
         return "Cannot remove rootfs_data";
     l->root.id = -1;
+    l->root.blocks = 0;
+    number(-1, "avail_eraseblocks", &l->avail);
     return NULL;
 }
 
