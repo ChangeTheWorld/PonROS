@@ -2,8 +2,8 @@
 
 - Base kernel: Enceka/kernel-onutik@6a8d1f0938d8a59763836833ca5e4c9eda288af7
 - ZTE patch source: OpenONU/OpenONU@aef5fc5599e4bac2e1719e279bd0cce956f18c8a
-- Patching: total=89 applied=76 failed=13
-- Patches needing manual resolution:
+- Patching: total=89 applied=70 skipped=13 unexpected_failed=6
+- Patches skipped (need manual resolution):
 - 170-nvmem-sr1010-tags.patch
 - 190-mtd-sr1010-spinand.patch
 - 264-mtd-of-concat-driver.patch
@@ -17,6 +17,13 @@
 - 369-net-bridge-export-fdb-replay-and-stp-rcu.patch
 - 728-net-zx279133-rtl8221b-serdes-sopc-fix.patch
 - 736-netfilter-flowtable-stacked-tunnel-gso-sqm.patch
+- Unexpected failures among previously clean patches:
+- 315-netfilter-skip-unused-upper-device-accounting.patch
+- 321-net-wifi-npu-direct-fastpath.patch
+- 724-net-zx279133-dsa-bridge-vlan-offload.patch
+- 727-net-zx279133-sqm-queue-stats.patch
+- 734-net-zx279133-rtl8221b-xmac0-link-fix.patch
+- 737-net-zx279133-v3-zfp-debrand-phy-pon-tnl-mesh.patch
 - Build exit code: 2
 - Result: **build failed** (see footer)
 
@@ -55,502 +62,502 @@ CONFIG_COMMON_CLK_ZX279133=y
 
 ## Last 500 lines of build log
 ```text
-  CONMK   drivers/tty/vt/consolemap_deftbl.c
-  CC      drivers/tty/vt/ucs.o
-  CC      drivers/tty/vt/consolemap_deftbl.o
-  AR      drivers/tty/vt/built-in.a
-  AR      drivers/tty/serial/8250/built-in.a
-  CC      drivers/tty/serial/serial_core.o
-  AR      drivers/char/built-in.a
-  CC      drivers/tty/tty_io.o
-  CC      net/sched/sch_htb.o
-  CC      lib/percpu_counter.o
-  CC      lib/syscall.o
-  CC      lib/errname.o
-  CC      lib/nlattr.o
-  AR      net/bpf/built-in.a
-  CC      net/sched/sch_sfq.o
-  CC      drivers/tty/serial/serial_base_bus.o
-  AR      drivers/iommu/arm/arm-smmu/built-in.a
-  AR      drivers/iommu/arm/arm-smmu-v3/built-in.a
-  AR      drivers/iommu/arm/built-in.a
-  AR      drivers/iommu/iommufd/built-in.a
-  CC      drivers/iommu/iommu.o
-  CC      drivers/tty/serial/serial_ctrl.o
-  CC      lib/checksum.o
-  CC      lib/atomic64_test.o
-  CC      net/sched/sch_fq_codel.o
-  CC      drivers/tty/serial/serial_port.o
-  CC      drivers/tty/serial/earlycon.o
-  CC      drivers/iommu/iommu-pages.o
-  CC      lib/cpu_rmap.o
-  CC      drivers/tty/serial/amba-pl011.o
-  CC      net/sched/sch_cake.o
-  CC      lib/dynamic_queue_limits.o
-  CC      drivers/iommu/iommu-traces.o
-  CC      lib/glob.o
-  CC      drivers/iommu/iommu-sysfs.o
-  CC      lib/strncpy_from_user.o
-  CC      drivers/iommu/dma-iommu.o
-  CC      drivers/tty/serial/fsl_linflexuart.o
-  CC      lib/strnlen_user.o
-  CC      net/sched/cls_fw.o
-  CC      lib/net_utils.o
-  CC      drivers/tty/serial/fsl_lpuart.o
-  CC      lib/sg_pool.o
-  CC      drivers/iommu/iova.o
-  CC      net/sched/ematch.o
-  CC      lib/stackdepot.o
-  CC      drivers/iommu/of_iommu.o
-  AR      net/sched/built-in.a
-  CC      net/ethtool/ioctl.o
-  AR      drivers/tty/serial/built-in.a
-  CC      drivers/tty/n_tty.o
-  CC      lib/asn1_decoder.o
-  AR      drivers/iommu/built-in.a
-  GEN     lib/oid_registry_data.c
-  AR      net/netfilter/ros/built-in.a
-  CC      net/netfilter/core.o
-  CC      drivers/tty/tty_ioctl.o
-  CC      net/netfilter/nf_log.o
-  CC      drivers/tty/tty_ldisc.o
-  CC      net/ethtool/common.o
-  CC      lib/ucs2_string.o
-  CC      drivers/tty/tty_buffer.o
-  CC      net/netfilter/nf_queue.o
-  CC      lib/sbitmap.o
-  CC      drivers/tty/tty_port.o
-  CC      net/ethtool/netlink.o
-  CC      lib/group_cpus.o
-  CC      net/netfilter/nf_sockopt.o
-  CC      drivers/tty/tty_mutex.o
-  CC      drivers/tty/tty_ldsem.o
-  CC      lib/devmem_is_allowed.o
-  CC      net/netfilter/utils.o
-  CC      net/ethtool/bitset.o
-  AR      lib/lib.a
-  CC      drivers/tty/tty_baudrate.o
-  CC      lib/oid_registry.o
-  CC      drivers/tty/tty_jobctrl.o
-  AR      lib/built-in.a
-  AR      drivers/gpu/host1x/built-in.a
-  AR      drivers/gpu/drm/tests/built-in.a
-  AR      drivers/gpu/drm/arm/built-in.a
-  AR      drivers/gpu/drm/clients/built-in.a
-  AR      drivers/gpu/drm/display/built-in.a
-  AR      drivers/gpu/drm/renesas/rcar-du/built-in.a
-  AR      drivers/gpu/drm/renesas/rz-du/built-in.a
-  AR      drivers/gpu/drm/renesas/built-in.a
-  AR      drivers/gpu/drm/omapdrm/built-in.a
-  AR      drivers/gpu/drm/tilcdc/built-in.a
-  AR      drivers/gpu/drm/imx/built-in.a
-  AR      drivers/gpu/drm/panel/built-in.a
-  AR      drivers/gpu/drm/bridge/analogix/built-in.a
-  AR      drivers/gpu/drm/bridge/cadence/built-in.a
-  CC      net/netfilter/nfnetlink.o
-  AR      drivers/gpu/drm/bridge/imx/built-in.a
-  AR      drivers/gpu/drm/bridge/synopsys/built-in.a
-  AR      drivers/gpu/drm/bridge/built-in.a
-  AR      drivers/gpu/drm/hisilicon/built-in.a
-  AR      drivers/gpu/drm/mxsfb/built-in.a
-  AR      drivers/gpu/drm/sysfb/built-in.a
-  AR      drivers/gpu/drm/tiny/built-in.a
-  AR      drivers/gpu/drm/xlnx/built-in.a
-  AR      drivers/gpu/drm/gud/built-in.a
-  AR      drivers/gpu/drm/sitronix/built-in.a
-  AR      drivers/gpu/drm/solomon/built-in.a
-  AR      drivers/gpu/drm/built-in.a
-  AR      drivers/gpu/vga/built-in.a
-  AR      drivers/gpu/tests/built-in.a
-  AR      drivers/gpu/built-in.a
-  CC      net/ipv4/netfilter/nf_defrag_ipv4.o
-  CC      net/ethtool/strset.o
-  CC      drivers/tty/n_null.o
-  CC      drivers/tty/pty.o
-  CC      net/netfilter/nf_conntrack_core.o
-  CC      net/ipv4/netfilter/nf_reject_ipv4.o
-  CC      net/ethtool/linkinfo.o
-  CC      drivers/tty/sysrq.o
-  CC      net/ethtool/linkmodes.o
-  CC      net/ipv4/netfilter/nf_nat_pptp.o
-  AR      drivers/tty/built-in.a
-  CC      drivers/base/power/sysfs.o
-  CC      net/ethtool/rss.o
-  CC      drivers/base/power/generic_ops.o
-  CC      net/ipv4/netfilter/ip_tables.o
-  CC      net/netfilter/nf_conntrack_standalone.o
-  CC      drivers/base/power/common.o
-  CC      drivers/base/power/qos.o
-  CC      net/ethtool/linkstate.o
-  CC      net/netfilter/nf_conntrack_expect.o
-  CC      net/ipv4/netfilter/iptable_filter.o
-  CC      net/ethtool/debug.o
-  CC      drivers/base/power/runtime.o
-  CC      net/netfilter/nf_conntrack_helper.o
-  CC      net/ipv4/netfilter/iptable_mangle.o
-  CC      net/ethtool/wol.o
-  CC      drivers/base/power/wakeirq.o
-  CC      net/netfilter/nf_conntrack_proto.o
-  CC      net/ipv4/netfilter/iptable_nat.o
-  CC      drivers/base/power/main.o
-  CC      net/ethtool/features.o
-  CC      net/ipv4/netfilter/iptable_raw.o
-  CC      net/netfilter/nf_conntrack_proto_generic.o
-  CC      net/ethtool/privflags.o
-  CC      drivers/base/power/wakeup.o
-  CC      net/ipv4/netfilter/ipt_REJECT.o
-  CC      net/netfilter/nf_conntrack_proto_tcp.o
-  CC      net/ethtool/rings.o
-  CC      drivers/base/power/wakeup_stats.o
-  AR      net/ipv4/netfilter/built-in.a
-  CC      net/ipv4/route.o
-  CC      net/ethtool/channels.o
-  CC      drivers/base/power/clock_ops.o
-  CC      net/netfilter/nf_conntrack_proto_udp.o
-  AR      drivers/base/power/built-in.a
-  CC      drivers/base/firmware_loader/builtin/main.o
-  CC      net/ethtool/coalesce.o
-make[7]: *** No rule to make target '/tmp/probe/kernel/firmware/zte/zx279133/mcode_intel.bin', needed by 'drivers/base/firmware_loader/builtin/zte/zx279133/mcode_intel.bin.gen.o'.  Stop.
-make[7]: *** Waiting for unfinished jobs....
-error: empty firmware: /tmp/probe/kernel/firmware/zte/zx279133/mcode_intel.bin
-make[7]: *** [/tmp/probe/kernel/drivers/base/firmware_loader/builtin/Makefile:40: drivers/base/firmware_loader/builtin/zte/zx279133/mcode_intel.bin.gen.S] Error 1
-make[6]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: drivers/base/firmware_loader/builtin] Error 2
-make[5]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: drivers/base/firmware_loader] Error 2
-make[4]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: drivers/base] Error 2
-make[3]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: drivers] Error 2
-make[3]: *** Waiting for unfinished jobs....
-  CC      net/ipv4/inetpeer.o
-  CC      net/netfilter/nf_conntrack_proto_icmp.o
-  CC      net/ethtool/pause.o
-  CC      net/tls/tls_main.o
-  CC      net/ipv4/protocol.o
-  CC      net/netfilter/nf_conntrack_extend.o
-  CC      net/ethtool/eee.o
-  CC      net/ipv4/ip_input.o
-  CC      net/netfilter/nf_conntrack_acct.o
-  CC      net/tls/tls_sw.o
-  CC      net/ethtool/tsinfo.o
-  CC      net/netfilter/nf_conntrack_seqadj.o
-  CC      net/ipv4/ip_fragment.o
-  CC      net/ethtool/cabletest.o
-  CC      net/netfilter/nf_conntrack_proto_icmpv6.o
-  CC      net/ipv4/ip_forward.o
-  CC      net/tls/tls_proc.o
-  CC      net/ethtool/tunnels.o
-  CC      net/netfilter/ros_assign.o
-  CC      net/ipv4/ip_options.o
-  CC      net/tls/trace.o
-  CC      net/ethtool/fec.o
-  CC      net/netfilter/nf_conntrack_timeout.o
+  CC      drivers/base/transport_class.o
   CC      net/tls/tls_strp.o
-  CC      net/ipv4/ip_output.o
-  CC      net/netfilter/nf_conntrack_ecache.o
-  CC      net/ethtool/eeprom.o
-  CC      net/netfilter/nf_conntrack_proto_sctp.o
-  CC      net/ethtool/stats.o
-  AR      net/tls/built-in.a
-  CC      net/netfilter/nf_conntrack_proto_gre.o
-  CC      net/ipv4/ip_sockglue.o
-  CC      net/ethtool/phc_vclocks.o
-  CC      net/xfrm/xfrm_policy.o
-  CC      net/netfilter/nf_conntrack_netlink.o
-  CC      net/ethtool/mm.o
-  CC      net/ipv4/inet_hashtables.o
-  CC      net/ethtool/module.o
-  CC      net/netfilter/nf_conntrack_pptp.o
-  CC      net/ethtool/cmis_fw_update.o
-  CC      net/xfrm/xfrm_state.o
-  CC      net/netfilter/nf_nat_core.o
-  CC      net/ipv4/inet_timewait_sock.o
-  CC      net/ethtool/cmis_cdb.o
-  CC      net/netfilter/nf_nat_proto.o
-  CC      net/ipv4/inet_connection_sock.o
-  CC      net/ethtool/pse-pd.o
-  CC      net/xfrm/xfrm_hash.o
-  CC      net/ethtool/plca.o
-  CC      net/netfilter/nf_nat_helper.o
-  CC      net/xfrm/xfrm_input.o
-  CC      net/ipv4/tcp.o
-  CC      net/ethtool/phy.o
-  CC      net/netfilter/nf_nat_redirect.o
-  CC      net/xfrm/xfrm_output.o
-  CC      net/ethtool/tsconfig.o
-  CC      net/netfilter/nf_nat_masquerade.o
-  CC      net/ethtool/mse.o
-  CC      net/xfrm/xfrm_sysctl.o
-  CC      net/netfilter/x_tables.o
-  CC      net/ipv4/tcp_input.o
-  CC      net/ethtool/port.o
-  CC      net/xfrm/xfrm_replay.o
-  AR      net/ethtool/built-in.a
-  CC      net/unix/af_unix.o
-  CC      net/xfrm/xfrm_device.o
-  CC      net/netfilter/xt_tcpudp.o
-  CC      net/xfrm/xfrm_nat_keepalive.o
-  CC      net/netfilter/xt_mark.o
-  CC      net/xfrm/xfrm_algo.o
-  CC      net/unix/garbage.o
-  CC      net/netfilter/xt_PASSTHR.o
-  CC      net/ipv4/tcp_output.o
-  CC      net/netfilter/xt_connmark.o
-  CC      net/xfrm/xfrm_user.o
-  CC      net/unix/sysctl_net_unix.o
-  CC      net/netfilter/xt_nat.o
-  AR      net/unix/built-in.a
-  CC      net/ipv6/netfilter/ip6_tables.o
-  CC      net/netfilter/xt_CT.o
-  AR      net/xfrm/built-in.a
+  CC      drivers/base/topology.o
   CC      net/ipv4/tcp_timer.o
-  CC      net/ipv6/netfilter/ip6table_filter.o
-  CC      net/netfilter/xt_DSCP.o
-  CC      net/ipv6/af_inet6.o
+  CC      net/netfilter/xt_tcpudp.o
+  CC      drivers/base/container.o
+  CC      drivers/base/property.o
+  CC      net/netfilter/xt_mark.o
+  AR      net/tls/built-in.a
+  CC      drivers/block/brd.o
   CC      net/ipv4/tcp_ipv4.o
-  CC      net/netfilter/xt_HL.o
-  CC      net/ipv6/netfilter/ip6table_mangle.o
-  CC      net/packet/af_packet.o
-  CC      net/netfilter/xt_REDIRECT.o
-  CC      net/ipv6/netfilter/ip6table_raw.o
-  CC      net/netfilter/xt_MASQUERADE.o
+  CC      net/netfilter/xt_PASSTHR.o
+  CC      drivers/block/loop.o
+  CC      drivers/base/cacheinfo.o
+  CC      net/netfilter/xt_connmark.o
+  CC      drivers/base/swnode.o
+  AR      drivers/block/built-in.a
+  CC      net/xfrm/xfrm_policy.o
   CC      net/ipv4/tcp_minisocks.o
-  CC      net/ipv6/netfilter/ip6table_nat.o
-  CC      net/netfilter/xt_ein.o
-  CC      net/ipv6/netfilter/nf_defrag_ipv6_hooks.o
+  CC      net/netfilter/xt_nat.o
+  CC      drivers/base/faux.o
+  CC      drivers/base/devtmpfs.o
+  CC      net/netfilter/xt_CT.o
   CC      net/ipv4/tcp_cong.o
-  AR      net/packet/built-in.a
-  CC      net/ipv6/anycast.o
-  CC      net/netfilter/xt_TCPMSS.o
-  CC      net/ipv6/netfilter/nf_conntrack_reasm.o
+  CC      drivers/base/node.o
+  CC      net/netfilter/xt_DSCP.o
+  CC      drivers/base/module.o
   CC      net/ipv4/tcp_metrics.o
-  CC      net/key/af_key.o
-  CC      net/netfilter/xt_addrtype.o
-  CC      net/ipv6/netfilter/nf_reject_ipv6.o
+  CC      net/xfrm/xfrm_state.o
+  CC      drivers/base/soc.o
+  CC      net/netfilter/xt_HL.o
+  CC      drivers/base/pinctrl.o
+  CC      drivers/base/platform-msi.o
+  CC      net/netfilter/xt_REDIRECT.o
   CC      net/ipv4/tcp_fastopen.o
-  CC      net/netfilter/xt_comment.o
-  AR      net/key/built-in.a
-  CC      net/ipv6/ip6_output.o
-  CC      net/netfilter/xt_conntrack.o
-  CC      net/ipv6/netfilter/ip6t_REJECT.o
+  CC      drivers/base/arch_topology.o
+  CC      net/netfilter/xt_MASQUERADE.o
+  CC      net/xfrm/xfrm_hash.o
   CC      net/ipv4/tcp_recovery.o
-  CC      net/netfilter/xt_iprange.o
-  AR      net/ipv6/netfilter/built-in.a
-  CC      net/bridge/netfilter/ebtables.o
+  CC      drivers/base/trace.o
+  CC      net/xfrm/xfrm_input.o
+  CC      net/netfilter/xt_ein.o
+  AR      drivers/base/built-in.a
+  AR      drivers/misc/eeprom/built-in.a
+  AR      drivers/misc/cb710/built-in.a
+  AR      drivers/misc/lis3lv02d/built-in.a
+  AR      drivers/misc/cardreader/built-in.a
+  AR      drivers/misc/keba/built-in.a
+  AR      drivers/misc/amd-sbi/built-in.a
+  CC      drivers/misc/ros/clock.o
   CC      net/ipv4/tcp_ulp.o
-  CC      net/netfilter/xt_l2tp.o
-  CC      net/ipv6/ip6_input.o
+  CC      drivers/misc/ros/board.o
+  CC      net/netfilter/xt_TCPMSS.o
+  CC      net/xfrm/xfrm_output.o
+  CC      drivers/misc/ros/logring.o
   CC      net/ipv4/tcp_offload.o
-  CC      net/netfilter/xt_limit.o
-  CC      net/bridge/netfilter/ebtable_filter.o
-  CC      net/ipv6/addrconf.o
-  CC      net/netfilter/xt_mac.o
+  CC      drivers/misc/ros/flash-uefi.o
+  CC      net/netfilter/xt_addrtype.o
+  AR      drivers/misc/ros/built-in.a
+  AR      drivers/misc/built-in.a
+  CC      drivers/mfd/syscon.o
+  CC      net/xfrm/xfrm_sysctl.o
+  AR      drivers/mfd/built-in.a
+  AR      drivers/nfc/built-in.a
+  AR      drivers/dax/hmem/built-in.a
+  AR      drivers/dax/built-in.a
+  CC      drivers/dma-buf/dma-buf.o
   CC      net/ipv4/tcp_plb.o
-  CC      net/bridge/netfilter/ebt_arp.o
-  CC      net/netfilter/xt_multiport.o
+  CC      net/netfilter/xt_comment.o
+  CC      net/xfrm/xfrm_replay.o
   CC      net/ipv4/datagram.o
-  CC      net/bridge/netfilter/ebt_ip.o
-  CC      net/bridge/netfilter/ebt_ip6.o
+  CC      net/netfilter/xt_conntrack.o
+  CC      drivers/dma-buf/dma-fence.o
+  CC      net/xfrm/xfrm_device.o
   CC      net/ipv4/raw.o
-  CC      net/netfilter/xt_physdev.o
-  CC      net/bridge/netfilter/ebt_vlan.o
-  CC      net/netfilter/xt_state.o
-  CC      net/ipv6/addrlabel.o
+  CC      net/netfilter/xt_iprange.o
+  CC      drivers/dma-buf/dma-fence-array.o
+  CC      net/xfrm/xfrm_nat_keepalive.o
+  CC      drivers/dma-buf/dma-fence-chain.o
+  CC      net/netfilter/xt_l2tp.o
+  CC      drivers/dma-buf/dma-fence-unwrap.o
   CC      net/ipv4/udp.o
+  CC      net/xfrm/xfrm_algo.o
+  CC      drivers/dma-buf/dma-resv.o
+  CC      net/netfilter/xt_limit.o
+  CC      net/xfrm/xfrm_user.o
+  CC      drivers/dma-buf/dma-buf-mapping.o
+  CC      net/netfilter/xt_mac.o
+  CC      drivers/dma-buf/dma-buf-io.o
+  CC      drivers/dma-buf/sync_file.o
+  CC      net/netfilter/xt_multiport.o
+  CC      net/ipv4/udp_offload.o
+  AR      drivers/dma-buf/built-in.a
+  AR      drivers/cxl/core/built-in.a
+  AR      drivers/cxl/built-in.a
+  AR      drivers/macintosh/built-in.a
+  CC      drivers/scsi/scsi.o
+  AR      net/xfrm/built-in.a
+  AR      drivers/nvme/common/built-in.a
+  CC      drivers/nvme/host/core.o
+  CC      net/netfilter/xt_physdev.o
+  CC      net/ipv4/arp.o
+  CC      drivers/scsi/hosts.o
+  CC      net/netfilter/xt_state.o
+  CC      drivers/scsi/scsi_ioctl.o
   CC      net/netfilter/xt_tls.o
+  CC      net/ipv4/icmp.o
+  CC      drivers/nvme/host/ioctl.o
+  CC      drivers/scsi/scsicam.o
+  CC      net/netfilter/nf_hooks_lwtunnel.o
+  CC      drivers/scsi/scsi_error.o
+  CC      drivers/nvme/host/sysfs.o
+  CC      net/ipv4/devinet.o
+  AR      net/netfilter/built-in.a
+  AR      drivers/nvme/target/built-in.a
+  CC      drivers/spi/spi.o
+  CC      drivers/nvme/host/pr.o
+  CC      drivers/scsi/scsi_lib.o
+  CC      drivers/nvme/host/trace.o
+  CC      net/ipv4/af_inet.o
+  CC      drivers/nvme/host/pci.o
+  CC      drivers/spi/spi-mem.o
+  CC      drivers/scsi/scsi_lib_dma.o
+  CC      drivers/scsi/scsi_scan.o
+  CC      net/ipv4/igmp.o
+  CC      drivers/spi/spi-zx279133-sfc.o
+  GEN     drivers/scsi/scsi_devinfo_tbl.c
+  CC      drivers/scsi/scsi_devinfo.o
+  CC      drivers/nvme/host/pci-dmabuf.o
+  AR      drivers/spi/built-in.a
+  CC      net/unix/af_unix.o
+  CC      drivers/scsi/scsi_sysctl.o
+  AR      drivers/nvme/host/built-in.a
+  AR      drivers/nvme/built-in.a
+  CC      net/ipv4/fib_frontend.o
+  CC      net/unix/garbage.o
+  CC      drivers/scsi/scsi_proc.o
+  CC      drivers/scsi/scsi_trace.o
+  CC      drivers/net/bonding/bond_main.o
+  CC      net/unix/sysctl_net_unix.o
+  CC      net/ipv4/fib_semantics.o
+  CC      drivers/scsi/scsi_logging.o
+  AR      net/unix/built-in.a
+  CC      drivers/net/bonding/bond_3ad.o
+  CC      drivers/scsi/scsi_pm.o
+  CC      net/ipv4/fib_trie.o
+  CC      drivers/scsi/scsi_bsg.o
+  AR      drivers/firewire/built-in.a
+  CC      drivers/net/wireguard/main.o
+  CC      drivers/scsi/scsi_common.o
+  CC      drivers/net/bonding/bond_alb.o
+  CC      drivers/scsi/sd.o
+  CC      drivers/net/wireguard/noise.o
+  CC      net/ipv4/fib_notifier.o
+  CC      drivers/net/bonding/bond_sysfs.o
+  CC      drivers/net/wireguard/device.o
+  CC      net/ipv4/inet_fragment.o
+  CC      drivers/scsi/scsi_sysfs.o
+  CC      drivers/net/bonding/bond_sysfs_slave.o
+  CC      drivers/net/wireguard/peer.o
+  CC      net/ipv4/ping.o
+  CC      drivers/net/bonding/bond_debugfs.o
+  AR      drivers/scsi/built-in.a
+  CC      net/ipv6/netfilter/ip6_tables.o
+  CC      drivers/net/wireguard/timers.o
+  CC      drivers/net/bonding/bond_netlink.o
+  CC      net/ipv4/ip_tunnel_core.o
+  CC      drivers/net/wireguard/queueing.o
+  CC      net/ipv6/netfilter/ip6table_filter.o
+  CC      drivers/net/bonding/bond_options.o
+  CC      drivers/net/wireguard/send.o
+  CC      net/ipv4/gre_offload.o
+  CC      net/ipv6/netfilter/ip6table_mangle.o
+  CC      drivers/net/bonding/bond_procfs.o
+  CC      net/ipv4/metrics.o
+  CC      drivers/net/wireguard/receive.o
+  CC      net/ipv6/netfilter/ip6table_raw.o
+  AR      drivers/net/bonding/built-in.a
+  CC      net/packet/af_packet.o
+  CC      net/ipv4/netlink.o
+  CC      drivers/net/wireguard/socket.o
+  CC      net/ipv6/netfilter/ip6table_nat.o
+  CC      net/ipv4/nexthop.o
+  CC      drivers/net/wireguard/peerlookup.o
+  CC      net/ipv6/netfilter/nf_defrag_ipv6_hooks.o
+  CC      drivers/net/wireguard/allowedips.o
+  CC      net/ipv6/netfilter/nf_conntrack_reasm.o
+  AR      net/packet/built-in.a
+  AR      drivers/cdrom/built-in.a
+  CC      net/ipv6/af_inet6.o
+  CC      net/ipv4/udp_tunnel_stub.o
+  CC      drivers/net/wireguard/ratelimiter.o
+  CC      net/ipv6/netfilter/nf_reject_ipv6.o
+  CC      net/key/af_key.o
+  CC      net/ipv4/ip_tunnel.o
+  CC      drivers/net/wireguard/cookie.o
+  CC      net/ipv6/netfilter/ip6t_REJECT.o
+  CC      drivers/net/wireguard/netlink.o
+  CC      net/ipv4/sysctl_net_ipv4.o
+  AR      net/key/built-in.a
+  CC      drivers/net/ovpn/bind.o
+  AR      net/ipv6/netfilter/built-in.a
+  CC      net/ipv6/anycast.o
+  CC      drivers/net/wireguard/generated/netlink.o
+  CC      drivers/net/ovpn/crypto.o
+  CC      net/ipv4/proc.o
+  CC      net/ipv6/ip6_output.o
+  AR      drivers/net/wireguard/built-in.a
+  AR      drivers/auxdisplay/built-in.a
+  CC      net/bridge/netfilter/ebtables.o
+  CC      drivers/net/ovpn/crypto_aead.o
+  CC      net/ipv4/fib_rules.o
+  CC      drivers/net/ovpn/main.o
+  CC      net/ipv4/ipmr.o
+  CC      net/ipv6/ip6_input.o
+  CC      net/bridge/netfilter/ebtable_filter.o
+  CC      drivers/net/ovpn/io.o
+  CC      net/bridge/netfilter/ebt_arp.o
+  CC      net/ipv6/addrconf.o
+  CC      drivers/net/ovpn/netlink.o
+  CC      net/bridge/netfilter/ebt_ip.o
+  CC      net/ipv4/ipmr_base.o
+  CC      drivers/net/ovpn/netlink-gen.o
+  CC      net/bridge/netfilter/ebt_ip6.o
+  CC      net/ipv4/ipip.o
+  CC      drivers/net/ovpn/peer.o
+  CC      net/bridge/netfilter/ebt_vlan.o
+  CC      net/ipv4/gre_demux.o
   CC      net/bridge/netfilter/ebt_arpreply.o
-  CC      net/ipv6/route.o
+  CC      net/ipv6/addrlabel.o
+  CC      drivers/net/ovpn/pktid.o
   AR      net/bridge/netfilter/built-in.a
   CC      net/bridge/br.o
-  CC      net/netfilter/nf_hooks_lwtunnel.o
-  AR      net/netfilter/built-in.a
-  CC      net/devlink/core.o
+  CC      net/ipv4/ip_gre.o
+  CC      drivers/net/ovpn/socket.o
+  CC      net/ipv6/route.o
+  CC      drivers/net/ovpn/stats.o
   CC      net/bridge/br_device.o
-  CC      net/ipv4/udp_offload.o
+  CC      drivers/net/ovpn/tcp.o
+  CC      net/ipv4/udp_tunnel_core.o
   CC      net/bridge/br_fdb.o
-  CC      net/devlink/netlink.o
-  CC      net/ipv4/arp.o
+  CC      net/ipv4/udp_tunnel_nic.o
+  CC      drivers/net/ovpn/udp.o
   CC      net/ipv6/ip6_fib.o
-  CC      net/devlink/netlink_gen.o
   CC      net/bridge/br_forward.o
-  CC      net/ipv4/icmp.o
-  CC      net/devlink/dev.o
-  CC      net/ipv6/ipv6_sockglue.o
+  AR      drivers/net/ovpn/built-in.a
+  CC      net/ipv4/syncookies.o
+  AR      drivers/net/phy/mediatek/built-in.a
+  AR      drivers/net/phy/qcom/built-in.a
+  CC      drivers/net/phy/realtek/realtek_main.o
   CC      net/bridge/br_if.o
-  CC      net/ipv4/devinet.o
-  CC      net/devlink/port.o
+/tmp/probe/kernel/drivers/net/phy/realtek/realtek_main.c: In function ‘rtl822x_config_init’:
+/tmp/probe/kernel/drivers/net/phy/realtek/realtek_main.c:2213:16: error: implicit declaration of function ‘rtl822x_zte_config_init’; did you mean ‘rtl822x_config_init’? [-Werror=implicit-function-declaration]
+ 2213 |         return rtl822x_zte_config_init(phydev, true);
+      |                ^~~~~~~~~~~~~~~~~~~~~~~
+      |                rtl822x_config_init
+/tmp/probe/kernel/drivers/net/phy/realtek/realtek_main.c: At top level:
+/tmp/probe/kernel/drivers/net/phy/realtek/realtek_main.c:2216:12: error: redefinition of ‘rtl822xb_config_init’
+ 2216 | static int rtl822xb_config_init(struct phy_device *phydev)
+      |            ^~~~~~~~~~~~~~~~~~~~
+/tmp/probe/kernel/drivers/net/phy/realtek/realtek_main.c:2175:12: note: previous definition of ‘rtl822xb_config_init’ with type ‘int(struct phy_device *)’
+ 2175 | static int rtl822xb_config_init(struct phy_device *phydev)
+      |            ^~~~~~~~~~~~~~~~~~~~
+/tmp/probe/kernel/drivers/net/phy/realtek/realtek_main.c:2175:12: warning: ‘rtl822xb_config_init’ defined but not used [-Wunused-function]
+cc1: some warnings being treated as errors
+make[7]: *** [/tmp/probe/kernel/scripts/Makefile.build:290: drivers/net/phy/realtek/realtek_main.o] Error 1
+make[6]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: drivers/net/phy/realtek] Error 2
+make[5]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: drivers/net/phy] Error 2
+make[4]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: drivers/net] Error 2
+make[3]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: drivers] Error 2
+make[3]: *** Waiting for unfinished jobs....
+  CC      net/devlink/core.o
+  CC      net/ipv4/ah4.o
+  CC      net/ipv6/ipv6_sockglue.o
   CC      net/bridge/br_input.o
+  CC      net/ipv4/esp4.o
+  CC      net/devlink/netlink.o
   CC      net/ipv6/ndisc.o
-  CC      net/devlink/sb.o
   CC      net/bridge/br_ioctl.o
-  CC      net/ipv4/af_inet.o
-  CC      net/ipv6/udp.o
+  CC      net/ipv4/tunnel4.o
+  CC      net/devlink/netlink_gen.o
   CC      net/bridge/br_stp.o
-  CC      net/devlink/dpipe.o
-  CC      net/ipv4/igmp.o
-/tmp/probe/kernel/net/bridge/br_stp.c:89:4: warning: no previous prototype for ‘br_port_get_stp_state_rcu’ [-Wmissing-prototypes]
-   89 | u8 br_port_get_stp_state_rcu(const struct net_device *dev)
-      |    ^~~~~~~~~~~~~~~~~~~~~~~~~
+  CC      net/devlink/dev.o
+  CC      net/ipv4/netfilter.o
+  CC      net/ipv6/udp.o
   CC      net/bridge/br_stp_bpdu.o
-  CC      net/devlink/resource.o
-  CC      net/ipv6/raw.o
+  CC      net/ipv4/inet_diag.o
+  CC      net/devlink/port.o
   CC      net/bridge/br_stp_if.o
-  CC      net/devlink/param.o
-  CC      net/ipv4/fib_frontend.o
-  CC      net/ipv6/icmp.o
+  CC      net/ipv6/raw.o
+  CC      net/ipv4/tcp_diag.o
+  CC      net/devlink/sb.o
   CC      net/bridge/br_stp_timer.o
-  CC      net/devlink/region.o
+  CC      net/ipv4/tcp_cubic.o
+  CC      net/ipv6/icmp.o
   CC      net/bridge/br_netlink.o
-  CC      net/ipv4/fib_semantics.o
+  CC      net/devlink/dpipe.o
+  CC      net/ipv4/tcp_bpf.o
   CC      net/ipv6/mcast.o
-  CC      net/devlink/health.o
+  CC      net/devlink/resource.o
   CC      net/bridge/br_netlink_tunnel.o
-  CC      net/ipv4/fib_trie.o
-  CC      net/devlink/trap.o
+  CC      net/ipv4/xfrm4_policy.o
+  CC      net/devlink/param.o
   CC      net/bridge/br_arp_nd_proxy.o
+  CC      net/ipv4/xfrm4_state.o
   CC      net/ipv6/reassembly.o
+  CC      net/ipv4/xfrm4_input.o
+  CC      net/devlink/region.o
   CC      net/bridge/br_sysfs_if.o
   CC      net/ipv6/tcp_ipv6.o
-  CC      net/devlink/rate.o
-  CC      net/ipv4/fib_notifier.o
-  CC      net/ipv4/inet_fragment.o
-  CC      net/bridge/br_sysfs_br.o
-  CC      net/devlink/linecard.o
-  CC      net/ipv6/ping.o
-  CC      net/bridge/br_nf_core.o
-  CC      net/ipv4/ping.o
-  CC      net/devlink/sh_dev.o
-  CC      net/ipv6/exthdrs.o
-  CC      net/bridge/br_multicast.o
-  AR      net/devlink/built-in.a
-  CC      net/ipv4/ip_tunnel_core.o
-  CC      net/ipv6/datagram.o
-  CC      net/bridge/br_mdb.o
-  CC      net/ipv4/gre_offload.o
-  CC      net/ipv6/ip6_flowlabel.o
-/tmp/probe/kernel/net/bridge/br_mdb.c:1736:28: warning: ‘struct br_mdb_snapshot_entry’ declared inside parameter list will not be visible outside of this definition or declaration
- 1736 |                     struct br_mdb_snapshot_entry *entries,
-      |                            ^~~~~~~~~~~~~~~~~~~~~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1735:5: warning: no previous prototype for ‘br_mdb_snapshot’ [-Wmissing-prototypes]
- 1735 | int br_mdb_snapshot(const struct net_device *br_dev,
-      |     ^~~~~~~~~~~~~~~
-/tmp/probe/kernel/net/bridge/br_mdb.c: In function ‘br_mdb_snapshot’:
-/tmp/probe/kernel/net/bridge/br_mdb.c:1758:31: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1758 |                 out = &entries[count];
-      |                               ^
-/tmp/probe/kernel/net/bridge/br_mdb.c:1759:38: error: invalid application of ‘sizeof’ to incomplete type ‘struct br_mdb_snapshot_entry’
- 1759 |                 memset(out, 0, sizeof(*out));
-      |                                      ^
-/tmp/probe/kernel/net/bridge/br_mdb.c:1760:20: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1760 |                 out->addr = mp->addr;
-      |                    ^~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1761:20: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1761 |                 out->host_joined = mp->host_joined;
-      |                    ^~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1769:36: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1769 |                                 out->has_src_filter = true;
-      |                                    ^~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1770:32: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1770 |                         if (out->port_count < BR_MDB_SNAPSHOT_MAX_PORTS) {
-      |                                ^~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1770:47: error: ‘BR_MDB_SNAPSHOT_MAX_PORTS’ undeclared (first use in this function)
- 1770 |                         if (out->port_count < BR_MDB_SNAPSHOT_MAX_PORTS) {
-      |                                               ^~~~~~~~~~~~~~~~~~~~~~~~~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1770:47: note: each undeclared identifier is reported only once for each function it appears in
-/tmp/probe/kernel/net/bridge/br_mdb.c:1771:43: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1771 |                                 memcpy(out->port_eth_addr[out->port_count],
-      |                                           ^~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1771:62: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1771 |                                 memcpy(out->port_eth_addr[out->port_count],
-      |                                                              ^~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1773:36: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1773 |                                 out->port_ifindexes[out->port_count++] =
-      |                                    ^~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1773:56: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1773 |                                 out->port_ifindexes[out->port_count++] =
-      |                                                        ^~
-/tmp/probe/kernel/net/bridge/br_mdb.c:1776:36: error: invalid use of undefined type ‘struct br_mdb_snapshot_entry’
- 1776 |                                 out->port_overflow = true;
-      |                                    ^~
-make[5]: *** [/tmp/probe/kernel/scripts/Makefile.build:290: net/bridge/br_mdb.o] Error 1
-make[5]: *** Waiting for unfinished jobs....
-  CC      net/dsa/stubs.o
-  CC      net/ipv4/metrics.o
-  CC      net/ipv6/inet6_connection_sock.o
-  CC      net/dsa/conduit.o
-make[4]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: net/bridge] Error 2
-make[4]: *** Waiting for unfinished jobs....
-  CC      net/dsa/devlink.o
-  CC      net/ipv4/netlink.o
-  CC      net/ipv6/udp_offload.o
-  CC      net/dsa/dsa.o
-  CC      net/ipv4/nexthop.o
-  CC      net/ipv6/seg6.o
-  CC      net/dsa/netlink.o
-  CC      net/ipv6/fib6_notifier.o
-  CC      net/ipv4/udp_tunnel_stub.o
-  CC      net/dsa/port.o
-  CC      net/ipv6/rpl.o
-  CC      net/dsa/switch.o
-  CC      net/ipv4/ip_tunnel.o
-  CC      net/ipv6/ioam6.o
-  CC      net/ipv4/sysctl_net_ipv4.o
-  CC      net/dsa/tag.o
-  CC      net/ipv6/sysctl_net_ipv6.o
-  CC      net/ipv4/proc.o
-  CC      net/dsa/tag_8021q.o
-  CC      net/ipv4/fib_rules.o
-  CC      net/ipv6/ip6mr.o
-  CC      net/ipv4/ipmr.o
-  CC      net/dsa/trace.o
-  CC      net/ipv6/xfrm6_policy.o
-  CC      net/dsa/user.o
-  CC      net/ipv6/xfrm6_state.o
-  CC      net/ipv4/ipmr_base.o
-  CC      net/ipv6/xfrm6_input.o
-  CC      net/dsa/tag_zx279133_rtl8372n.o
-  CC      net/ipv4/ipip.o
-  CC      net/ipv6/xfrm6_output.o
-  CC      net/ipv6/xfrm6_protocol.o
-  AR      net/dsa/built-in.a
-  CC      net/ipv4/gre_demux.o
-  CC      net/ipv6/netfilter.o
-  CC      net/ipv6/fib6_rules.o
-  CC      net/ipv6/proc.o
-  CC      net/ipv4/ip_gre.o
-  CC      net/ipv6/syncookies.o
-  CC      net/ipv4/udp_tunnel_core.o
-  CC      net/ipv6/seg6_iptunnel.o
-  CC      net/ipv4/udp_tunnel_nic.o
-  CC      net/ipv6/seg6_local.o
-  CC      net/ipv4/syncookies.o
-  CC      net/ipv4/ah4.o
-  CC      net/ipv6/ah6.o
-  CC      net/ipv6/esp6.o
-  CC      net/ipv4/esp4.o
-  CC      net/ipv6/addrconf_core.o
-  CC      net/ipv4/tunnel4.o
-  CC      net/ipv4/netfilter.o
-  CC      net/ipv6/exthdrs_core.o
-  CC      net/ipv4/inet_diag.o
-  CC      net/ipv6/ip6_checksum.o
-  CC      net/ipv4/tcp_diag.o
-  CC      net/ipv6/ip6_icmp.o
-  CC      net/ipv4/tcp_cubic.o
-  CC      net/ipv4/tcp_bpf.o
-  CC      net/ipv6/output_core.o
-  CC      net/ipv4/xfrm4_policy.o
-  CC      net/ipv6/protocol.o
-  CC      net/ipv6/ip6_offload.o
-  CC      net/ipv4/xfrm4_state.o
-  CC      net/ipv6/exthdrs_offload.o
-  CC      net/ipv4/xfrm4_input.o
-  CC      net/ipv6/inet6_hashtables.o
   CC      net/ipv4/xfrm4_output.o
-  CC      net/ipv6/ip6_udp_tunnel.o
-  CC      net/ipv6/mcast_snoop.o
+  CC      net/bridge/br_sysfs_br.o
+  CC      net/devlink/health.o
   CC      net/ipv4/xfrm4_protocol.o
-  CC      net/ipv6/ndisc_snoop.o
+  CC      net/bridge/br_nf_core.o
+  CC      net/ipv6/ping.o
   AR      net/ipv4/built-in.a
+  CC      net/devlink/trap.o
+  CC      net/dsa/stubs.o
+  CC      net/bridge/br_multicast.o
+  CC      net/dsa/conduit.o
+  CC      net/ipv6/exthdrs.o
+  CC      net/devlink/rate.o
+  CC      net/dsa/devlink.o
+  CC      net/ipv6/datagram.o
+  CC      net/devlink/linecard.o
+  CC      net/dsa/dsa.o
+  CC      net/bridge/br_mdb.o
+  CC      net/ipv6/ip6_flowlabel.o
+  CC      net/devlink/sh_dev.o
+  CC      net/dsa/netlink.o
+  CC      net/ipv6/inet6_connection_sock.o
+  AR      net/devlink/built-in.a
+  CC      net/strparser/strparser.o
+  CC      net/bridge/br_multicast_eht.o
+  CC      net/dsa/port.o
+  CC      net/ipv6/udp_offload.o
+  AR      net/strparser/built-in.a
+  CC      net/ipv6/seg6.o
+  CC      net/bridge/br_vlan.o
+  CC      net/l2tp/l2tp_core.o
+  CC      net/dsa/switch.o
+  CC      net/ipv6/fib6_notifier.o
+  CC      net/ipv6/rpl.o
+  CC      net/bridge/br_vlan_tunnel.o
+  CC      net/dsa/tag.o
+  CC      net/ipv6/ioam6.o
+  CC      net/l2tp/l2tp_ppp.o
+  CC      net/bridge/br_vlan_options.o
+  CC      net/dsa/tag_8021q.o
+  CC      net/ipv6/sysctl_net_ipv6.o
+  AR      net/l2tp/built-in.a
+  CC      net/8021q/vlan_core.o
+  CC      net/dsa/trace.o
+  CC      net/bridge/br_mst.o
+  CC      net/ipv6/ip6mr.o
+  CC      net/8021q/vlan.o
+  CC      net/bridge/br_switchdev.o
+  CC      net/dsa/user.o
+  CC      net/8021q/vlan_dev.o
+  CC      net/bridge/br_netfilter_hooks.o
+  CC      net/ipv6/xfrm6_policy.o
+  CC      net/8021q/vlan_netlink.o
+  CC      net/dsa/tag_zx279133_rtl8372n.o
+  CC      net/ipv6/xfrm6_state.o
+  CC      net/8021q/vlanproc.o
+  CC      net/bridge/br_netfilter_ipv6.o
+  CC      net/ipv6/xfrm6_input.o
+  AR      net/dsa/built-in.a
+  AR      net/wireless/tests/built-in.a
+  CC      net/wireless/core.o
+  AR      net/8021q/built-in.a
+  CC      net/ipv6/xfrm6_output.o
+  AR      net/bridge/built-in.a
+  CC      net/wireless/sysfs.o
+  CC      net/ipv6/xfrm6_protocol.o
+  AR      net/mac80211/tests/built-in.a
+  CC      net/mac80211/main.o
+  CC      net/mac80211/status.o
+  CC      net/wireless/radiotap.o
+  CC      net/ipv6/netfilter.o
+  CC      net/wireless/util.o
+  CC      net/rfkill/core.o
+  CC      net/mac80211/driver-ops.o
+  CC      net/ipv6/fib6_rules.o
+  CC      net/rfkill/input.o
+  AR      net/rfkill/built-in.a
+  CC      net/switchdev/switchdev.o
+  CC      net/ipv6/proc.o
+  CC      net/mac80211/sta_info.o
+  CC      net/wireless/reg.o
+  AR      net/switchdev/built-in.a
+  CC      net/l3mdev/l3mdev.o
+  CC      net/ipv6/syncookies.o
+  AR      net/l3mdev/built-in.a
+  CC      net/mac80211/wep.o
+  CC      net/ipv6/seg6_iptunnel.o
+  CC      net/wireless/scan.o
+  CC      net/mptcp/protocol.o
+  CC      net/mac80211/aead_api.o
+  CC      net/ipv6/seg6_local.o
+  CC      net/mac80211/wpa.o
+  CC      net/mac80211/scan.o
+  CC      net/ipv6/ah6.o
+  CC      net/wireless/nl80211.o
+  CC      net/mptcp/subflow.o
+  CC      net/ipv6/esp6.o
+  CC      net/mac80211/offchannel.o
+  CC      net/ipv6/addrconf_core.o
+  CC      net/mptcp/options.o
+  CC      net/mac80211/ht.o
+  CC      net/ipv6/exthdrs_core.o
+  CC      net/ipv6/ip6_checksum.o
+  CC      net/mac80211/agg-tx.o
+  CC      net/mptcp/token.o
+  CC      net/ipv6/ip6_icmp.o
+  CC      net/mptcp/crypto.o
+  CC      net/mac80211/agg-rx.o
+  CC      net/ipv6/output_core.o
+  CC      net/mptcp/ctrl.o
+  CC      net/mac80211/vht.o
+  CC      net/ipv6/protocol.o
+  CC      net/mptcp/pm.o
+  CC      net/ipv6/ip6_offload.o
+  CC      net/mac80211/he.o
+  CC      net/ipv6/exthdrs_offload.o
+  CC      net/mptcp/diag.o
+  CC      net/mac80211/s1g.o
+  CC      net/ipv6/inet6_hashtables.o
+  CC      net/mptcp/mib.o
+  CC      net/mac80211/ibss.o
+  CC      net/wireless/mlme.o
+  CC      net/ipv6/ip6_udp_tunnel.o
+  CC      net/mptcp/pm_netlink.o
+  CC      net/mac80211/iface.o
+  CC      net/ipv6/mcast_snoop.o
+  CC      net/mptcp/sockopt.o
+  CC      net/wireless/ibss.o
+  CC      net/ipv6/ndisc_snoop.o
+  CC      net/mac80211/link.o
+  CC      net/mptcp/pm_userspace.o
   AR      net/ipv6/built-in.a
-make[3]: *** [/tmp/probe/kernel/scripts/Makefile.build:572: net] Error 2
+  CC      net/devres.o
+  CC      net/wireless/sme.o
+  CC      net/mac80211/rate.o
+  CC      net/mptcp/fastopen.o
+  CC      net/socket.o
+  CC      net/wireless/chan.o
+  CC      net/mptcp/sched.o
+  CC      net/mac80211/tkip.o
+  CC      net/mptcp/mptcp_pm_gen.o
+  CC      net/mptcp/pm_kernel.o
+  CC      net/mac80211/aes_cmac.o
+  CC      net/wireless/ethtool.o
+  CC      net/compat.o
+  CC      net/mac80211/aes_gmac.o
+  CC      net/wireless/mesh.o
+  CC      net/mptcp/syncookies.o
+  CC      net/sysctl_net.o
+  CC      net/mac80211/fils_aead.o
+  CC      net/mptcp/mptcp_diag.o
+  CC      net/wireless/ap.o
+  CC      net/wireless/trace.o
+  CC      net/mac80211/cfg.o
+  AR      net/mptcp/built-in.a
+  CC      net/wireless/ocb.o
+  CC      net/mac80211/ethtool.o
+  CC      net/mac80211/rx.o
+  CC      net/wireless/michael-mic.o
+  CC      net/mac80211/spectmgmt.o
+  CC      net/wireless/pmsr.o
+  CC      net/wireless/of.o
+  CC      net/mac80211/tx.o
+  CC      net/mac80211/key.o
+  CC      net/wireless/ros_c2.o
+  CC      net/mac80211/util.o
+  GEN     net/wireless/shipped-certs.c
+  CC      net/wireless/shipped-certs.o
+  CC      net/mac80211/parse.o
+  CC      net/mac80211/wme.o
+  AR      net/wireless/built-in.a
+  CC      net/mac80211/chan.o
+  CC      net/mac80211/ap.o
+  CC      net/mac80211/trace.o
+  CC      net/mac80211/mlme.o
+  CC      net/mac80211/tdls.o
+  CC      net/mac80211/ocb.o
+  CC      net/mac80211/airtime.o
+  CC      net/mac80211/eht.o
+  CC      net/mac80211/uhr.o
+  CC      net/mac80211/nan.o
+  CC      net/mac80211/pm.o
+  CC      net/mac80211/rc80211_minstrel_ht.o
+  CC      net/mac80211/wbrf.o
+  AR      net/mac80211/built-in.a
+  AR      net/built-in.a
 make[2]: *** [/tmp/probe/kernel/Makefile:2247: .] Error 2
 make[1]: *** [/tmp/probe/kernel/Makefile:248: __sub-make] Error 2
 make[1]: Leaving directory '/tmp/probe/build'
