@@ -38,7 +38,8 @@ def map_radios(helper):
     if values[0] != offset + 0x10000 or values[1:3] != (1, 1):
         sys.exit("Unexpected localphy PCI instance table")
     data[offset:offset + len(old)] = target
-    struct.pack_into("<I", data, entry + 12, 1)
+    # Keep QCN9224 single-wiphy multi-radio instance mode (0) matching stock 11280000.pcie.
+    struct.pack_into("<I", data, entry + 12, 0)
     helper.write_bytes(data)
 
 build, cache, packages, _ = map(Path, sys.argv[1:5])
@@ -71,3 +72,16 @@ elif (cache_qcom / HELPER).is_file() and (cache_qcom / "lib/bdwlan/regdb.bin").i
 else:
     sys.exit(f"Missing {npk} and verified wifi-qcom-be cache")
 shutil.copy2(Path(__file__).with_name("start.sh"), out / "start.sh")
+
+mod_out = out / "modules"
+mod_out.mkdir(parents=True, exist_ok=True)
+obj = build / "obj"
+for rel in (
+    "drivers/soc/qcom/qmi_helpers.ko",
+    "drivers/net/wireless/ath/ath12k/ath12k.ko",
+    "drivers/net/wireless/ath/ath12k/wifi7/ath12k_wifi7.ko",
+):
+    src = obj / rel
+    if not src.is_file():
+        sys.exit(f"Missing built kernel module {src}")
+    shutil.copy2(src, mod_out / src.name)

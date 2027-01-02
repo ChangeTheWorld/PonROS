@@ -28,6 +28,8 @@ kernel: prepare
 	grep -Fx '7.4.0' "$(OBJ)/include/config/kernel.release"
 ifneq ($(DEVICE_DTS),)
 	if [[ "$(SUBTARGET)" == "zx279133" ]]; then \
+		test -z "$$(grep '=m$$' "$(OBJ)/.config" | grep -Ev '^CONFIG_(ATH12K|QCOM_QMI_HELPERS)=m$$')"; \
+		test -s "$(OBJ)/drivers/soc/qcom/qmi_helpers.ko"; \
 		test -s "$(OBJ)/drivers/net/wireless/ath/ath12k/ath12k.ko"; \
 		test -s "$(OBJ)/drivers/net/wireless/ath/ath12k/wifi7/ath12k_wifi7.ko"; \
 	else \
