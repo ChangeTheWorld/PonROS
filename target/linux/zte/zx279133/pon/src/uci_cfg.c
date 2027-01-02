@@ -1514,7 +1514,7 @@ int zte_load_factory_info(struct zte_factory_info *out, bool force_refresh)
 					(void)mknod(blk_dev, S_IFBLK | 0600, makedev(31, idx_num));
 
 				snprintf(mtd_src, sizeof(mtd_src), "mtd:%s", part_names[pi]);
-				snprintf(mnt_dir, sizeof(mnt_dir), "/tmp/zte-paramtag-%d", (int)getpid());
+				snprintf(mnt_dir, sizeof(mnt_dir), "/ram/zte-paramtag-%d", (int)getpid());
 				if (mkdir(mnt_dir, 0700) == 0) {
 					if (mount(mtd_src, mnt_dir, "jffs2", MS_RDONLY, NULL) == 0 ||
 					    (errno != EIO &&
@@ -1880,7 +1880,7 @@ int zte_detect_active_pon_mode(const char *pon_cfg_path)
 	}
 #endif
 	(void)zte_load_uci_cfg(pon_cfg_path && *pon_cfg_path ?
-			       pon_cfg_path : "/etc/config/pon",
+			       pon_cfg_path : "/flash/rw/pon.conf",
 			       "/etc/config/zte-pon", NULL, &ucfg);
 	mode = (int)ucfg.pon_mode;
 	zte_secure_zero(&ucfg, sizeof(ucfg));
@@ -2531,7 +2531,7 @@ int zte_load_uci_cfg(const char *pon_cfg_path, const char *legacy_zte_cfg_path,
 	snprintf(out->sw_ver_a, sizeof(out->sw_ver_a), "V6.0.10P1N1");
 	snprintf(out->sw_ver_b, sizeof(out->sw_ver_b), "V6.0.10P1N1");
 
-	r1 = parse_uci_file(pon_cfg_path ? pon_cfg_path : "/etc/config/pon",
+	r1 = parse_uci_file(pon_cfg_path ? pon_cfg_path : "/flash/rw/pon.conf",
 			    out, false);
 	r2 = parse_uci_file(legacy_zte_cfg_path ? legacy_zte_cfg_path : "/etc/config/zte-pon",
 			    out, true);
@@ -2560,7 +2560,7 @@ int zte_load_uci_cfg(const char *pon_cfg_path, const char *legacy_zte_cfg_path,
 	 */
 	env_net_cfg = getenv("ZTE_PON_NET_CFG_PATH");
 	if ((env_net_cfg && *env_net_cfg) ||
-	    !pon_cfg_path || strcmp(pon_cfg_path, "/etc/config/pon") == 0) {
+	    !pon_cfg_path || strcmp(pon_cfg_path, "/flash/rw/pon.conf") == 0) {
 		uint8_t net_mac[6];
 		bool net_inv = false;
 

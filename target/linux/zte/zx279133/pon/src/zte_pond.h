@@ -167,10 +167,10 @@ struct zte_pon_epon_info {
 #endif
 
 #define ZTE_POND_VERSION		"2.0.0"
-#define ZTE_PON_SOCK_PATH		"/var/run/zte-pond.sock"
-#define ZTE_PON_FACTORY_CACHE		"/tmp/zte-pon-factory"
-#define ZTE_PON_CALIB_LOCK		"/var/lock/zte-pon-calib.lock"
-#define ZTE_PON_CALIB_STATE		"/var/run/zte-pon-calib.state"
+#define ZTE_PON_SOCK_PATH		"/ram/zte-pond.sock"
+#define ZTE_PON_FACTORY_CACHE		"/ram/zte-pon-factory"
+#define ZTE_PON_CALIB_LOCK		"/ram/zte-pon-calib.lock"
+#define ZTE_PON_CALIB_STATE		"/ram/zte-pon-calib.state"
 
 #define ZTE_MAX_MIBS			512U
 #define ZTE_MAX_ATTRS			16U

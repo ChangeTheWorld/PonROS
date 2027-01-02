@@ -1132,7 +1132,8 @@ static uint8_t detect_requested_pon_mode(void)
 	struct zc_uci_doc doc;
 	uint8_t pon_mode = ZTE_PON_MODE_XGPON;
 
-	if (zc_uci_load("/etc/config/pon", &doc) == 0) {
+	if (zc_uci_load("/flash/rw/pon.conf", &doc) == 0 ||
+	    zc_uci_load("/etc/config/pon", &doc) == 0) {
 		const struct zc_uci_sec *sec = zc_uci_find_named(&doc, "pon", "main");
 		const char *mode = zc_uci_get(sec, "mode", "xgpon");
 		pon_mode = zte_mode_from_str(mode);
@@ -1428,7 +1429,7 @@ static const char *format_calib_source_display(const char *src_path,
 {
 	if (!src_path || !*src_path)
 		return "none";
-	if (mnt_dir && strncmp(mnt_dir, "/tmp/.zte-pon-calib-mnt-", 24) == 0) {
+	if (mnt_dir && strncmp(mnt_dir, "/ram/.zte-pon-calib-mnt-", 24) == 0) {
 		size_t mlen = strlen(mnt_dir);
 
 		if (strncmp(src_path, mnt_dir, mlen) == 0) {
@@ -1536,7 +1537,7 @@ static void mount_all_calib_sources(struct calib_mount mounts[MAX_CALIB_MOUNTS],
 		}
 		char mnt_dir[128], mtd_source[64], blk_dev[64];
 		const char *idx_num = strncmp(pidx, "mtd", 3) == 0 ? (pidx + 3) : pidx;
-		snprintf(mnt_dir, sizeof(mnt_dir), "/tmp/.zte-pon-calib-mnt-%zu", nmnts);
+		snprintf(mnt_dir, sizeof(mnt_dir), "/ram/.zte-pon-calib-mnt-%zu", nmnts);
 		snprintf(mtd_source, sizeof(mtd_source), "mtd:%s", matched_name);
 		snprintf(blk_dev, sizeof(blk_dev), "/dev/mtdblock%s", idx_num);
 		(void)mkdir(mnt_dir, 0700);

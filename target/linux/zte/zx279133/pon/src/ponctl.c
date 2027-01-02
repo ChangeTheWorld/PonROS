@@ -2524,7 +2524,7 @@ int main(int argc, char **argv)
 #endif
 {
 	const char *dev_path = ZTE_PON_DEV_PATH;
-	const char *pon_cfg_path = "/etc/config/pon";
+	const char *pon_cfg_path = "/flash/rw/pon.conf";
 	const char *sock_path = ZTE_PON_SOCK_PATH;
 	const char *sub = "status";
 	const char *arg1 = NULL;

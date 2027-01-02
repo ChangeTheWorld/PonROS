@@ -172,7 +172,7 @@ static bool cfg_stat_equal(const struct zte_cfg_file_stat *a,
 static void snapshot_uci_mac_state(struct zte_pond_ctx *ctx,
 				   const char *pon_cfg_path)
 {
-	fill_cfg_file_stat(pon_cfg_path ? pon_cfg_path : "/etc/config/pon",
+	fill_cfg_file_stat(pon_cfg_path ? pon_cfg_path : "/flash/rw/pon.conf",
 			   &ctx->pon_cfg_stat);
 	fill_cfg_file_stat(zte_get_net_cfg_path(), &ctx->net_cfg_stat);
 	ctx->prev_uci_mac_set = ctx->cfg.pon_mac_set;
@@ -942,7 +942,9 @@ static void sync_kernel_state(struct zte_pond_ctx *ctx)
 			zte_pond_log_event_prio(ctx, LOG_WARNING, "state",
 						"Left O5 -> state O%u",
 						(unsigned int)info.onu_state);
-		} else if (!ctx->backend_state[0]) {
+		} else if (!ctx->backend_state[0] ||
+			   strcmp(ctx->backend_state, "starting") == 0 ||
+			   strcmp(ctx->backend_state, "disabled") == 0) {
 			snprintf(ctx->backend_state, sizeof(ctx->backend_state), "waiting_o5");
 		}
 		ctx->last_onu_state = info.onu_state;
@@ -1138,7 +1140,7 @@ static void poll_uci_and_live_mac(struct zte_pond_ctx *ctx,
 		return;
 	ctx->next_mac_poll_ms = now_ms + 1000ULL;
 
-	fill_cfg_file_stat(pon_cfg_path ? pon_cfg_path : "/etc/config/pon",
+	fill_cfg_file_stat(pon_cfg_path ? pon_cfg_path : "/flash/rw/pon.conf",
 			   &cur_pon_st);
 	fill_cfg_file_stat(zte_get_net_cfg_path(), &cur_net_st);
 	if (!cfg_stat_equal(&cur_pon_st, &ctx->pon_cfg_stat) ||
@@ -1448,7 +1450,7 @@ int main(int argc, char **argv)
 #endif
 {
 	const char *prog = strrchr(argv[0], '/');
-	const char *pon_cfg_path = "/etc/config/pon";
+	const char *pon_cfg_path = "/flash/rw/pon.conf";
 	const char *dev_path = ZTE_PON_DEV_PATH;
 	const char *sock_path = ZTE_PON_SOCK_PATH;
 	struct zte_pond_ctx *ctx;
@@ -1543,6 +1545,7 @@ int main(int argc, char **argv)
 		}
 
 		if (ctx->cfg.enabled && ctx->pon_fd < 0) {
+			snprintf(ctx->backend_state, sizeof(ctx->backend_state), "starting");
 			ctx->pon_fd = open(dev_path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
 			if (ctx->pon_fd >= 0) {
 				sync_kernel_state(ctx);
