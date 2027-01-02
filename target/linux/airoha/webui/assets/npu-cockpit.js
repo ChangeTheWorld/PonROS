@@ -212,14 +212,15 @@
       );
       if (current !== controller || current.signal.aborted) return;
       [status, data, flows] = results;
-      const cpu = data.cpu[0]?.busy;
+      const cpu = data.cpu?.[0]?.busy;
+      const hasTotal = data.mmio || data.platform === "zte";
       if (history.at(-1)?.time > data.timestamp_ms) history = [];
       if (history.at(-1)?.time !== data.timestamp_ms) {
         history.push({
           time: data.timestamp_ms,
           pairs: [
-            [data.mmio ? data.mbps : null, data.ppe.hw_bytes == null ? null : data.hw_mbps],
-            [data.mmio ? data.kpps : null, data.ppe.hw_packets == null ? null : data.hw_kpps],
+            [hasTotal ? data.mbps : null, data.ppe?.hw_bytes == null ? null : data.hw_mbps],
+            [hasTotal ? data.kpps : null, data.ppe?.hw_packets == null ? null : data.hw_kpps],
             [watermark(), cpu],
           ],
         });
@@ -236,6 +237,7 @@
     }
   }
   function watermark() {
+    if (data.platform === "zte" && data.ppe?.zcam_used != null) return pct(data.ppe.zcam_used, 4096);
     return data.pse ? pct(data.pse.used, data.pse.used + data.pse.free) : null;
   }
   const bar = (n) => `<div class="npu-bar"><i style="width:${Math.min(n || 0, 100)}%"></i></div>`;
@@ -243,6 +245,8 @@
     const s = status,
       t = data,
       p = t.ppe || {},
+      isZte = s.platform === "zte" || t.platform === "zte",
+      hasTotal = t.mmio || isZte,
       cpu = t.cpu?.[0],
       ports = t.pse?.ports || [];
     const stalled = ports[7]?.iq >= 120 && ports[7].oq === 0;
@@ -253,25 +257,30 @@
       .filter((sensor) => sensor.temp_mc != null)
       .map((sensor) => esc(sensor.name) + " " + fmt(sensor.temp_mc / 1000) + " °C");
     if (!sensors.length && s.temp_mc != null) sensors.push(fmt(s.temp_mc / 1000) + " °C");
-    $("#npu-system").innerHTML =
-      `<b class="${s.npu && s.wdt_cores === 8 ? "green" : "amber"}">NPU ${s.npu ? `${s.wdt_cores}/8 RV32` : "offline"}</b>
+    const woeBadge = s.wifi_woe?.lease ? " · Wi-Fi WOE" : "";
+    const npuBadge = isZte
+      ? `<b class="${s.nnp ? "green" : "amber"}">NNP ${s.nnp ? "Online" + woeBadge : "offline"}</b>`
+      : `<b class="${s.npu && s.wdt_cores === 8 ? "green" : "amber"}">NPU ${s.npu ? `${s.wdt_cores}/8 RV32` : "offline"}</b>`;
+    $("#npu-system").innerHTML = `${npuBadge}
  ${s.sha256 ? `<code title="${esc(s.firmware)}">SHA-256 ${esc(s.sha256)}</code>` : ""}
  ${sensors.join(" · ")} ${s.cpu_khz ? fmt(s.cpu_khz / 1000, 0) + " MHz" : ""}
  ${s.fastpath != null ? "FastPath " + (s.fastpath ? "on" : "off") : ""}`;
     controls();
     const drops = t.mmio
-      ? ports.reduce((n, q) => n + (q.drops || 0), 0) + t.gdm.reduce((n, g) => n + g.rx_drop + g.tx_drop, 0)
+      ? ports.reduce((n, q) => n + (q.drops || 0), 0) + (t.gdm || []).reduce((n, g) => n + g.rx_drop + g.tx_drop, 0)
       : null;
     const card = (color, title, value, unit, line, sub, progress) =>
       `<section class="npu-panel ${color}"><h2>${title}</h2><div class="value">${value} <small>${unit}</small></div><div>${line}</div>${bar(progress)}<small>${sub}</small></section>`;
     const qdma = (t.qdma || [])
       .map((q, i) => (q?.total ? `Q${i} ${fmt(pct(q.used, q.total))}% · WRED ${q.wred ? "on" : "off"}` : ""))
       .filter(Boolean);
+    const woe = t.wifi_woe || s.wifi_woe || {};
+    const l2br = t.l2br || s.l2br || {};
     $(".kpis").innerHTML = [
       card(
         "green",
         "Total throughput",
-        fmt(t.mmio ? t.mbps : null),
+        fmt(hasTotal ? t.mbps : null),
         "Mbps",
         `${fmt(t.ratio)}% offloaded`,
         `Hardware · ${mbps(p.hw_bytes == null ? null : t.hw_mbps)}`,
@@ -279,39 +288,64 @@
       ),
       card(
         "blue",
-        "PPE bound flows",
+        isZte ? "NNP bound flows" : "PPE bound flows",
         fmt(p.bound_flows, 0),
         "BND",
         `IPv4 ${fmt(p.ipv4_flows ?? flows.ipv4, 0)} · IPv6 ${fmt(p.ipv6_flows ?? flows.ipv6, 0)} · Wi-Fi ${fmt(p.wifi_flows ?? flows.wifi, 0)}<br>L2B ${fmt(p.l2_flows ?? s.l2_flows ?? flows.l2, 0)} · Wi-Fi Peer ${fmt(p.wifi_peer_flows ?? s.wifi_peer_flows ?? flows.wifi_peer, 0)}`,
-        `+${fmt(p.offload_adds, 0)} adds · −${fmt(p.offload_dels, 0)} dels · <span class="${p.offload_errs ? "rose" : ""}">${fmt(p.offload_errs, 0)} errors</span>${accounting}`,
-        pct(p.bound_flows, p.bound_flows + flows.unbound),
+        isZte
+          ? `ZCAM ${fmt(p.zcam_used, 0)} · Up ${fmt(p.up_flows, 0)} · Down ${fmt(p.down_flows, 0)} · PPPoE ${fmt(p.pppoe_flows, 0)}`
+          : `+${fmt(p.offload_adds, 0)} adds · −${fmt(p.offload_dels, 0)} dels · <span class="${p.offload_errs ? "rose" : ""}">${fmt(p.offload_errs, 0)} errors</span>${accounting}`,
+        isZte ? pct(p.bound_flows, Math.max(p.bound_flows || 0, 1)) : pct(p.bound_flows, p.bound_flows + flows.unbound),
       ),
-      card(
-        stalled ? "rose" : "blue",
-        "PSE & QDMA SRAM",
-        fmt(watermark()),
-        "%",
-        `${fmt(t.pse?.free, 0)} free pages · P7 ${stalled ? "stalled" : ports.length ? "clear" : "—"}`,
-        qdma.join(" / ") || "QDMA unavailable",
-        watermark(),
-      ),
+      isZte
+        ? card(
+            woe.tx_fault ? "rose" : "blue",
+            "NNP tables & WOE",
+            fmt(p.zcam_used, 0),
+            "ZCAM",
+            `VID key ${l2br.vid_key_active ? "on" : "off"} · L2BR ${fmt(l2br.fdb_hw, 0)} FDB · WOE ${woe.tx_on ? "on" : "off"}`,
+            `${esc(woe.mode || "direct")} · ${fmt(woe.aps, 0)} APs · ${fmt(woe.stas, 0)} STAs`,
+            pct(p.zcam_used, 4096),
+          )
+        : card(
+            stalled ? "rose" : "blue",
+            "PSE & QDMA SRAM",
+            fmt(watermark()),
+            "%",
+            `${fmt(t.pse?.free, 0)} free pages · P7 ${stalled ? "stalled" : ports.length ? "clear" : "—"}`,
+            qdma.join(" / ") || "QDMA unavailable",
+            watermark(),
+          ),
       card(
         "amber",
         "CPU load",
         fmt(cpu?.busy),
         "%",
         `<b class="${cpu?.softirq < 1 ? "green" : ""}">SoftIRQ ${fmt(cpu?.softirq, 2)}%</b>`,
-        `<span class="${drops ? "rose" : ""}">${fmt(drops, 0)} hardware drops</span>`,
+        isZte
+          ? `WOE ${fmt(woe.tx_reclaimed, 0)} reclaimed · <span class="${woe.tx_fault ? "rose" : ""}">${fmt(woe.tx_fault, 0)} faults</span>`
+          : `<span class="${drops ? "rose" : ""}">${fmt(drops, 0)} hardware drops</span>`,
         cpu?.busy,
       ),
     ].join("");
-    $(".matrix").innerHTML =
-      ports
-        .map(
-          ({ iq, oq, drops }, i) =>
-            `<div class="${(i === 7 && stalled) || drops ? "rose" : iq + oq > 100 ? "amber" : "blue"}"><b>P${i}</b> <small>${["CDM1", "GDM1", "GDM2", "GDM3", "PPE1", "CDM2", "CDM3", "CDM4", "PPE2", "GDM4"][i]}</small><div>${iq} / ${oq}</div>${bar((iq + oq) / 1.28)}<small>${i === 7 ? (stalled ? "Stalled" : "Recycling") : fmt(drops, 0) + " drops"}</small></div>`,
-        )
-        .join("") || "<small>FE counters unavailable</small>";
+    $(".matrix").innerHTML = isZte
+      ? [
+          ["ZCAM", "Flow table", `${fmt(p.zcam_used, 0)} / 4,096`, pct(p.zcam_used, 4096), `Up ${fmt(p.up_flows, 0)} · Down ${fmt(p.down_flows, 0)}`, "blue"],
+          ["L2BR", "Hardware bridge", `${fmt(l2br.fdb_hw, 0)} FDB`, l2br.ppu_armed ? 100 : 0, `VID key ${l2br.vid_key_active ? "on" : "off"} · WAN P${l2br.active_wan_port ?? "—"}`, "blue"],
+          ["WOE", "Wi-Fi offload", woe.lease ? "Armed" : "Idle", woe.tx_on ? 100 : 0, `${fmt(woe.aps, 0)} APs · ${fmt(woe.stas, 0)} STAs`, woe.tx_fault ? "rose" : "blue"],
+          ["PPPoE", "WAN encap", `${fmt(p.pppoe_flows, 0)} flows`, p.pppoe_flows ? 100 : 0, `${fmt(t.nnp?.pending, 0)} sync pending`, t.nnp?.error ? "rose" : "blue"],
+        ]
+          .map(
+            ([tag, sub, val, prog, foot, cls]) =>
+              `<div class="${cls}"><b>${tag}</b> <small>${sub}</small><div>${val}</div>${bar(prog)}<small>${foot}</small></div>`,
+          )
+          .join("")
+      : ports
+          .map(
+            ({ iq, oq, drops }, i) =>
+              `<div class="${(i === 7 && stalled) || drops ? "rose" : iq + oq > 100 ? "amber" : "blue"}"><b>P${i}</b> <small>${["CDM1", "GDM1", "GDM2", "GDM3", "PPE1", "CDM2", "CDM3", "CDM4", "PPE2", "GDM4"][i]}</small><div>${iq} / ${oq}</div>${bar((iq + oq) / 1.28)}<small>${i === 7 ? (stalled ? "Stalled" : "Recycling") : fmt(drops, 0) + " drops"}</small></div>`,
+          )
+          .join("") || "<small>FE counters unavailable</small>";
     const radioDetails = (r) => {
       const details = [...(r.netdevs || [])];
       if (r.npu_rx?.authorized != null) details.push(r.npu_rx.authorized + " authorized");
@@ -418,10 +452,12 @@
     const activeClients = [...clients.values()]
       .sort((a, b) => Number(b.key === selected) - Number(a.key === selected) || b.rate - a.rate || b.count - a.count)
       .slice(0, 5);
+    const isZte = status.platform === "zte" || t.platform === "zte";
+    const hasTotal = t.mmio || isZte;
     const lanes = [
       t.ppe?.hw_bytes != null ? t.hw_mbps : null,
       wifiRate,
-      t.mmio ? Math.max(0, t.mbps - t.hw_mbps) : null,
+      hasTotal ? Math.max(0, t.mbps - (t.hw_mbps || 0)) : null,
     ];
     const rate = (i) => (t.gdm?.[i] ? t.gdm[i].rx_mbps + t.gdm[i].tx_mbps : null);
     const { gdm1 = [], gdm2, gdm4 } = status.ethernet ?? {};
@@ -430,21 +466,32 @@
       ? gdm1[0] + "–" + (firstPort + gdm1.length - 1)
       : gdm1.join(", ");
     const left = soc
-      ? [
-          ["GDM1", switchPorts ? "Switch · " + switchPorts : "Switch", rate(0)],
-          ...(gdm2 || t.gdm?.[1]?.rx || t.gdm?.[1]?.tx ? [["GDM2", "PON · pon1", rate(1)]] : []),
-          ...(gdm4 ? [["GDM4", "2.5G · " + gdm4, rate(3)]] : []),
-        ]
-      : [[flows.entries.some((f) => f.family === "L2B") ? "LAN / WAN" : "WAN", mbps(t.mmio ? t.mbps : null), t.mbps]];
+      ? isZte
+        ? [
+            ["PON1", "XG-PON · eth1", t.mbps],
+            ["LAN", "ether1–ether4", t.mbps],
+          ]
+        : [
+            ["GDM1", switchPorts ? "Switch · " + switchPorts : "Switch", rate(0)],
+            ...(gdm2 || t.gdm?.[1]?.rx || t.gdm?.[1]?.tx ? [["GDM2", "PON · pon1", rate(1)]] : []),
+            ...(gdm4 ? [["GDM4", "2.5G · " + gdm4, rate(3)]] : []),
+          ]
+      : [[flows.entries.some((f) => f.family === "L2B") ? "LAN / WAN" : "WAN", mbps(hasTotal ? t.mbps : null), t.mbps]];
     const center = soc
-      ? [
-          ["PPE1 + PPE2", mbps(lanes[0])],
-          ["PSE + QDMA", fmt(watermark()) + "% used"],
-          ["RV32 NPU", `${status.wdt_cores ?? "—"} / 8 cores`],
-        ]
+      ? isZte
+        ? [
+            ["NNP ZCAM", mbps(lanes[0])],
+            ["L2 Bridge", `${fmt(t.l2br?.fdb_hw, 0)} FDB`],
+            ["Wi-Fi WOE", t.wifi_woe?.lease ? "Armed" : "Idle"],
+          ]
+        : [
+            ["PPE1 + PPE2", mbps(lanes[0])],
+            ["PSE + QDMA", fmt(watermark()) + "% used"],
+            ["RV32 NPU", `${status.wdt_cores ?? "—"} / 8 cores`],
+          ]
       : [
-          ["PPE fast path", mbps(lanes[0])],
-          ["Wi-Fi NPU", hasWifi ? mbps(lanes[1]) : "No radio"],
+          [isZte ? "NNP fast path" : "PPE fast path", mbps(lanes[0])],
+          [isZte ? "Wi-Fi WOE" : "Wi-Fi NPU", hasWifi ? mbps(lanes[1]) : "No radio"],
           ["CPU slow path", mbps(lanes[2])],
         ];
     const wifiPort = flows.entries.find(
@@ -455,14 +502,20 @@
         ? ["CDM4", "P7 · Wi-Fi"]
         : wifiPort === "GDM3"
           ? ["GDM3", "P3 · WED Wi-Fi"]
-          : ["Wi-Fi NPU", wifiActive ? mbps(lanes[1]) : "Idle"];
+          : [isZte ? "Wi-Fi WOE" : "Wi-Fi NPU", wifiActive ? mbps(lanes[1]) : "Idle"];
     const right = soc
-      ? [
-          ["CDM1", "P0"],
-          ["CPU", fmt(t.cpu?.[0]?.busy) + "% load"],
-          ["CDM2", "P5"],
-          ...(hasWifi ? [wifiNode] : []),
-        ]
+      ? isZte
+        ? [
+            ["NNP", `${fmt(t.ppe?.bound_flows, 0)} flows`],
+            ["CPU", fmt(t.cpu?.[0]?.busy) + "% load"],
+            ...(hasWifi || t.wifi_woe?.lease ? [wifiNode] : []),
+          ]
+        : [
+            ["CDM1", "P0"],
+            ["CPU", fmt(t.cpu?.[0]?.busy) + "% load"],
+            ["CDM2", "P5"],
+            ...(hasWifi ? [wifiNode] : []),
+          ]
       : activeClients.map((c) => [c.label, mbps(c.rate), c.key, stackBadge(c.families), c.count]);
     const colors = soc ? ["green", "blue", "blue"] : ["green", "blue", "amber"];
     const paths = [],

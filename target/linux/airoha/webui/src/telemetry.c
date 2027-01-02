@@ -386,42 +386,241 @@ static bool zte_backend(void) {
            (!access(SYSFS "kernel/debug/zx279133_wifi", F_OK) && access(PPE, F_OK));
 }
 
+static void emit_kv(FILE *out, bool *comma, const char *key, const char *value) {
+    if (!*key || !*value)
+        return;
+    if (*comma)
+        fputc(',', out);
+    *comma = true;
+    quote(out, key);
+    fputc(':', out);
+    char *end;
+    unsigned long long n = strtoull(value, &end, 0);
+    if (end != value && !*end)
+        fprintf(out, "%llu", n);
+    else
+        quote(out, value);
+}
+
 static void zte_debug_object(FILE *out, const char *path) {
     FILE *f = fopen(path, "r");
-    char key[96], value[256], line[512];
+    char line[512];
     bool comma = false;
     fputc('{', out);
     while (f && fgets(line, sizeof(line), f)) {
-        if (sscanf(line, " %95[^:= \t] %255s", key, value) != 2)
+        char *p = line;
+        while (*p && isspace((unsigned char)*p))
+            p++;
+        if (!*p || !strncmp(p, "up ", 3) || !strncmp(p, "down ", 5) ||
+            !strncmp(p, "lan ", 4) || !strncmp(p, "retired ", 8))
             continue;
-        if (!comma) comma = true; else fputc(',', out);
-        quote(out, key);
-        fputc(':', out);
-        char *end;
-        unsigned long long n = strtoull(value, &end, 0);
-        if (end != value && !*end) fprintf(out, "%llu", n); else quote(out, value);
+        if (strchr(p, '=')) {
+            char *save = NULL;
+            for (char *tok = strtok_r(p, " \t\r\n", &save); tok;
+                 tok = strtok_r(NULL, " \t\r\n", &save)) {
+                char *eq = strchr(tok, '=');
+                if (!eq || eq == tok)
+                    continue;
+                *eq = 0;
+                emit_kv(out, &comma, tok, eq + 1);
+            }
+            continue;
+        }
+        if (!strncmp(p, "host_sync ", 10)) {
+            char *save = NULL;
+            char *k = strtok_r(p + 10, " \t\r\n", &save);
+            while (k) {
+                char *v = strtok_r(NULL, " \t\r\n", &save);
+                if (!v)
+                    break;
+                emit_kv(out, &comma, k, v);
+                k = strtok_r(NULL, " \t\r\n", &save);
+            }
+            continue;
+        }
+        char key[96], value[256];
+        if (sscanf(p, "%95[^:= \t]%*[ :=]%255s", key, value) == 2)
+            emit_kv(out, &comma, key, value);
     }
-    if (f) fclose(f);
+    if (f)
+        fclose(f);
     fputc('}', out);
 }
 
-static void zte_status(FILE *out) {
+static unsigned long long zte_debug_u64(const char *path, const char *want) {
+    FILE *f = fopen(path, "r");
+    char line[512];
+    size_t klen = strlen(want);
+    unsigned long long result = 0;
+    while (f && fgets(line, sizeof(line), f)) {
+        char *save = NULL;
+        for (char *tok = strtok_r(line, " \t\r\n", &save); tok;
+             tok = strtok_r(NULL, " \t\r\n", &save)) {
+            if (!strncmp(tok, want, klen) && tok[klen] == '=') {
+                result = strtoull(tok + klen + 1, NULL, 0);
+                fclose(f);
+                return result;
+            }
+            if (!strcmp(tok, want)) {
+                char *v = strtok_r(NULL, " \t\r\n", &save);
+                if (v) {
+                    result = strtoull(v, NULL, 0);
+                    fclose(f);
+                    return result;
+                }
+            }
+        }
+    }
+    if (f)
+        fclose(f);
+    return result;
+}
+
+struct zte_nnp_stats {
+    unsigned bound, up, down, lan, pppoe, ipv4, ipv6, zcam_used, wifi, l2;
+    counter hw_packets, hw_bytes, d_packets, d_bytes;
+    bool have_stats;
+};
+
+static struct {
+    counter packets, bytes;
+    bool active;
+} zte_stat_slot[1024];
+static counter zte_cum_packets, zte_cum_bytes;
+static bool zte_stat_primed;
+
+static void zte_collect_nnp(struct zte_nnp_stats *st) {
+    memset(st, 0, sizeof(*st));
+    bool seen[COUNT(zte_stat_slot)] = {0};
+    FILE *f = fopen(SYSFS "kernel/debug/zx279133-flows-19000000.ethernet", "r");
+    char line[512];
+    bool synth_pkts = false, synth_bytes = false;
+    counter raw_pkts = 0, raw_bytes = 0;
+    while (f && fgets(line, sizeof(line), f)) {
+        char *p = line;
+        while (*p && isspace((unsigned char)*p))
+            p++;
+        if (!strncmp(p, "up ", 3) || !strncmp(p, "down ", 5) || !strncmp(p, "lan ", 4)) {
+            st->bound++;
+            if (!strncmp(p, "up ", 3))
+                st->up++;
+            else if (!strncmp(p, "down ", 5))
+                st->down++;
+            else
+                st->lan++;
+            if (strstr(p, " pppoe 1"))
+                st->pppoe++;
+            if (strstr(p, " snat6 1") || strstr(p, " dnat6 1"))
+                st->ipv6++;
+            else
+                st->ipv4++;
+            const char *sp = strstr(p, " stat ");
+            unsigned slot = 0;
+            counter pkts = 0, bytes = 0;
+            if (sp && sscanf(sp, " stat %u packets %llu bytes %llu", &slot, &pkts, &bytes) == 3) {
+                st->have_stats = true;
+                if (slot < COUNT(zte_stat_slot)) {
+                    if (zte_stat_slot[slot].active && pkts >= zte_stat_slot[slot].packets &&
+                        bytes >= zte_stat_slot[slot].bytes) {
+                        st->d_packets += pkts - zte_stat_slot[slot].packets;
+                        st->d_bytes += bytes - zte_stat_slot[slot].bytes;
+                    } else if (zte_stat_primed && !zte_stat_slot[slot].active) {
+                        st->d_packets += pkts;
+                        st->d_bytes += bytes;
+                    }
+                    zte_stat_slot[slot].packets = pkts;
+                    zte_stat_slot[slot].bytes = bytes;
+                    zte_stat_slot[slot].active = true;
+                    seen[slot] = true;
+                }
+            }
+            continue;
+        }
+        const char *zc = strstr(p, "zcam_used ");
+        if (zc)
+            sscanf(zc, "zcam_used %u", &st->zcam_used);
+        char key[64];
+        counter val;
+        if (sscanf(p, "%63s %llu", key, &val) == 2) {
+            if (!strcmp(key, "bound_flows") && !st->bound)
+                st->bound = (unsigned)val;
+            else if (!strcmp(key, "hw_packets")) {
+                raw_pkts = val;
+                synth_pkts = true;
+            } else if (!strcmp(key, "hw_bytes")) {
+                raw_bytes = val;
+                synth_bytes = true;
+            }
+        }
+    }
+    if (f) {
+        fclose(f);
+        st->have_stats = true;
+    }
+    for (size_t i = 0; i < COUNT(zte_stat_slot); i++)
+        if (!seen[i])
+            zte_stat_slot[i].active = false;
+    zte_stat_primed = true;
+    if (synth_pkts || synth_bytes) {
+        st->d_packets = delta(raw_pkts, zte_cum_packets);
+        st->d_bytes = delta(raw_bytes, zte_cum_bytes);
+        zte_cum_packets = raw_pkts;
+        zte_cum_bytes = raw_bytes;
+    } else {
+        zte_cum_packets += st->d_packets;
+        zte_cum_bytes += st->d_bytes;
+    }
+    if (!st->zcam_used)
+        st->zcam_used = st->bound;
+    if (!st->ipv4 && !st->ipv6 && st->bound)
+        st->ipv4 = st->bound;
+    st->hw_packets = zte_cum_packets;
+    st->hw_bytes = zte_cum_bytes;
+    st->wifi = (unsigned)zte_debug_u64(SYSFS "kernel/debug/zx279133_wifi", "stas");
+    st->l2 = (unsigned)zte_debug_u64(SYSFS "kernel/debug/zx279133-l2br", "fdb_hw");
+    if (!st->l2)
+        st->l2 = (unsigned)zte_debug_u64(SYSFS "kernel/debug/zx279133-l2br", "active_count");
+    if (!st->l2)
+        st->l2 = (unsigned)zte_debug_u64(SYSFS "kernel/debug/zx279133-l2br", "slots");
+}
+
+static void zte_status(FILE *out, const char *auth) {
+    struct utsname uts;
+    uname(&uts);
+    struct timespec up;
+    clock_gettime(CLOCK_BOOTTIME, &up);
     char model[256];
     load(DT "model", model, sizeof(model));
     model[strcspn(model, "\r\n")] = 0;
-    fprintf(out, "{\"platform\":\"zte\",\"soc\":\"ZX279133\",\"model\":");
+    bool nnp_ready = !access(SYSFS "kernel/debug/zx279133-flows-19000000.ethernet", F_OK) ||
+                     !access(SYSFS "kernel/debug/zx279133_wifi", F_OK);
+    fprintf(out, "{\"platform\":\"zte\",\"soc\":\"ZX279133\",\"read_only\":%s,\"model\":",
+            fw_read_only() ? "true" : "false");
     quote(out, model[0] ? model : "ZTE ZXHN G7715V5");
-    fputs(",\"nnp\":true,\"npu\":true,\"ethernet\":{\"pon1\":\"eth1\",\"lan1\":\"ether0\",\"lan2\":\"ether1\",\"lan3\":\"ether2\",\"lan4\":\"ether3\"},\"flows\":", out);
+    fputs(",\"hostname\":", out);
+    string_file(out, PROCFS "sys/kernel/hostname");
+    fputs(",\"kernel\":", out);
+    quote(out, uts.release);
+    fprintf(out, ",\"uptime\":%ld,\"nnp\":%s,\"npu\":%s,\"cpu_khz\":", up.tv_sec,
+            nnp_ready ? "true" : "false", nnp_ready ? "true" : "false");
+    number(out, SYSFS "devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
+    temperatures(out);
+    fputs(",\"ethernet\":{\"pon1\":\"eth1\",\"lan1\":\"ether0\",\"lan2\":\"ether1\",\"lan3\":\"ether2\",\"lan4\":\"ether3\"},\"flows\":",
+          out);
     zte_debug_object(out, SYSFS "kernel/debug/zx279133-flows-19000000.ethernet");
     fputs(",\"wifi_woe\":", out);
     zte_debug_object(out, SYSFS "kernel/debug/zx279133_wifi");
     fputs(",\"l2br\":", out);
     zte_debug_object(out, SYSFS "kernel/debug/zx279133-l2br");
-    fputs(",\"reserved\":[", out); reserved(out); fputs("]}", out);
+    fputs(",\"reserved\":[", out);
+    reserved(out);
+    fputc(']', out);
+    router_info(out, auth);
+    fputc('}', out);
 }
 
 void status(FILE *out, const char *auth) {
-    if (zte_backend()) { zte_status(out); return; }
+    if (zte_backend()) { zte_status(out, auth); return; }
     struct utsname uts;
     uname(&uts);
     struct timespec up;
@@ -475,7 +674,7 @@ static void cpu(FILE *out) {
     static struct ticks {
         counter total, idle, soft;
     } old[17];
-    FILE *f = fopen("/proc/stat", "r");
+    FILE *f = fopen(PROCFS "stat", "r");
     char line[512];
     size_t i = 0;
     fputs(",\"cpu\":[", out);
@@ -497,7 +696,7 @@ static void cpu(FILE *out) {
     if (f)
         fclose(f);
     fputs("],\"memory_mb\":{", out);
-    f = fopen("/proc/meminfo", "r");
+    f = fopen(PROCFS "meminfo", "r");
     bool comma = false;
     while (f && fgets(line, sizeof(line), f)) {
         char key[32];
@@ -576,15 +775,93 @@ static void buffers(FILE *out) {
 struct traffic {
     counter tx, rx, tx_bytes, rx_bytes;
 };
-static struct traffic gdm[4];
+static struct traffic gdm[4], zte_net_prev;
 static counter last_ms, last_bytes, last_packets;
+
+static bool zte_read_netdev(struct traffic *tot) {
+    memset(tot, 0, sizeof(*tot));
+    FILE *f = fopen(PROCFS "net/dev", "r");
+    if (!f)
+        return false;
+    char line[512];
+    bool any = false;
+    while (fgets(line, sizeof(line), f)) {
+        char *colon = strchr(line, ':');
+        if (!colon)
+            continue;
+        *colon = 0;
+        char *name = line;
+        while (*name && isspace((unsigned char)*name))
+            name++;
+        bool phys = (!strncmp(name, "eth", 3) && isdigit((unsigned char)name[3]) && !name[4]) ||
+                    (!strncmp(name, "wifi", 4) && isdigit((unsigned char)name[4]) && !name[5]);
+        if (!phys)
+            continue;
+        counter rb = 0, rp = 0, tb = 0, tp = 0;
+        if (sscanf(colon + 1, " %llu %llu %*u %*u %*u %*u %*u %*u %llu %llu",
+                   &rb, &rp, &tb, &tp) == 4) {
+            tot->rx_bytes += rb;
+            tot->rx += rp;
+            tot->tx_bytes += tb;
+            tot->tx += tp;
+            any = true;
+        }
+    }
+    fclose(f);
+    return any;
+}
+
 static void sample(FILE *out) {
     if (zte_backend()) {
-        fprintf(out, "{\"timestamp_ms\":%llu,\"platform\":\"zte\",\"nnp\":", now_ms());
+        counter ms = now_ms();
+        double dt = last_ms ? ms - last_ms : 0;
+        double mbps = dt ? 0.008 / dt : 0, kpps = dt ? 1.0 / dt : 0;
+        last_ms = ms;
+        struct zte_nnp_stats st;
+        zte_collect_nnp(&st);
+        struct traffic cur = {0};
+        bool have_net = zte_read_netdev(&cur);
+        counter d_rx_b = have_net && zte_net_prev.rx_bytes ? delta(cur.rx_bytes, zte_net_prev.rx_bytes) : 0;
+        counter d_tx_b = have_net && zte_net_prev.tx_bytes ? delta(cur.tx_bytes, zte_net_prev.tx_bytes) : 0;
+        counter d_rx_p = have_net && zte_net_prev.rx ? delta(cur.rx, zte_net_prev.rx) : 0;
+        counter d_tx_p = have_net && zte_net_prev.tx ? delta(cur.tx, zte_net_prev.tx) : 0;
+        if (have_net)
+            zte_net_prev = cur;
+        // Count forwarded packets once across ingress and egress physical ports.
+        double total = (d_tx_b > d_rx_b ? d_tx_b : d_rx_b) * mbps;
+        double total_kpps = (d_tx_p > d_rx_p ? d_tx_p : d_rx_p) * kpps;
+        double hw = st.d_bytes * mbps;
+        double hw_kpps = st.d_packets * kpps;
+        if (hw > total)
+            total = hw;
+        if (hw_kpps > total_kpps)
+            total_kpps = hw_kpps;
+        fprintf(out,
+                "{\"timestamp_ms\":%llu,\"platform\":\"zte\",\"mmio\":false,"
+                "\"ppe\":{\"bound_flows\":%u,\"ipv4_flows\":%u,\"ipv6_flows\":%u,"
+                "\"wifi_flows\":%u,\"l2_flows\":%u,\"wifi_peer_flows\":0,"
+                "\"up_flows\":%u,\"down_flows\":%u,\"lan_flows\":%u,\"pppoe_flows\":%u,"
+                "\"zcam_used\":%u,\"hw_bytes\":%llu,\"hw_packets\":%llu},"
+                "\"gdm\":[],\"mbps\":%.4f,\"kpps\":%.4f,\"hw_mbps\":%.4f,\"hw_kpps\":%.4f,\"ratio\":",
+                ms, st.bound, st.ipv4, st.ipv6, st.wifi, st.l2,
+                st.up, st.down, st.lan, st.pppoe, st.zcam_used,
+                st.hw_bytes, st.hw_packets, total, total_kpps, hw, hw_kpps);
+        if (total > 0 && st.have_stats)
+            fprintf(out, "%.2f", hw >= total ? 100.0 : 100.0 * hw / total);
+        else
+            fputs("null", out);
+        fputs(",\"nnp\":", out);
         zte_debug_object(out, SYSFS "kernel/debug/zx279133-flows-19000000.ethernet");
-        fputs(",\"wifi_woe\":", out); zte_debug_object(out, SYSFS "kernel/debug/zx279133_wifi");
-        fputs(",\"l2br\":", out); zte_debug_object(out, SYSFS "kernel/debug/zx279133-l2br");
-        fputs(",\"radios\":[]}", out); return;
+        fputs(",\"wifi_woe\":", out);
+        zte_debug_object(out, SYSFS "kernel/debug/zx279133_wifi");
+        fputs(",\"l2br\":", out);
+        zte_debug_object(out, SYSFS "kernel/debug/zx279133-l2br");
+        cpu(out);
+        temperatures(out);
+        fputs(",\"radios\":", out);
+        radios(out, true);
+        fputc('}', out);
+        return;
     }
     counter ms = now_ms();
     double dt = last_ms ? ms - last_ms : 0;

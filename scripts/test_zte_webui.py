@@ -51,8 +51,43 @@ def main():
         telemetry = json.loads(subprocess.check_output([exe, "telemetry"], cwd=root, env=env, text=True))
         flows = json.loads(subprocess.check_output([exe, "flows"], cwd=root, env=env, text=True))
         assert status["soc"] == "ZX279133" and status["model"] == "ZTE ZXHN G7715V5"
+        assert status["nnp"] is True and status["npu"] is True
         assert telemetry["platform"] == "zte" and telemetry["nnp"]["bound_flows"] == 7
-        assert flows["available"] and flows["platform"] == "zte"
+        assert telemetry["ppe"]["bound_flows"] == 7 and telemetry["ppe"]["hw_bytes"] == 4567
+        assert isinstance(telemetry["cpu"], list)
+        assert flows["available"] and flows["platform"] == "zte" and flows["bound"] == 7
+        # Exercise real ZX279133 debugfs + conntrack [HW_OFFLOAD] parsing.
+        (root / "sys/kernel/debug/zx279133-flows-19000000.ethernet").write_text(
+            "up multi wanid 0 pppoe 1 tun4in6 0 snat 1 snat6 0 dnat6 0 age 4 wan_vlan 1 queue 3 zcam 0/0/239 stat 4 packets 179 bytes 29014\n"
+            "down full wanid 16 pppoe 1 tun4in6 0 snat 0 snat6 0 dnat6 0 age 5 wan_vlan 1 queue 0 zcam 0/1/12 stat 5 packets 800 bytes 900000\n"
+            "host_sync pending 0 error 0 zcam_used 2\n"
+        )
+        (root / "sys/kernel/debug/zx279133_wifi").write_text(
+            "soc=zx279133 mode=qca-woe-stock-direct d17=1 d18=1 aps=2 stas=3\n"
+            "  lease=1 tx_prep=1 tx_on=1 tx_reclaimed=42 tx_fault=0 rx_on=1\n"
+        )
+        (root / "sys/kernel/debug/zx279133-l2br").write_text(
+            "ppu_armed=1 d13u_armed=0 vid_key_active=1 active_wan_port=6 active_count=1 fdb_hw=4\n"
+        )
+        (root / "proc/stat").write_text("cpu  100 0 50 850 0 0 10 0\n")
+        (root / "proc/net").mkdir(parents=True, exist_ok=True)
+        (root / "proc/net/nf_conntrack").write_text(
+            "ipv4     2 tcp      6 src=192.168.9.254 dst=1.1.1.1 sport=50000 dport=443 packets=100 bytes=12000 "
+            "src=1.1.1.1 dst=100.64.0.2 sport=443 dport=50000 packets=200 bytes=250000 [HW_OFFLOAD] mark=0 use=3\n"
+        )
+        st2 = json.loads(subprocess.check_output([exe, "status"], cwd=root, env=env, text=True))
+        tel2 = json.loads(subprocess.check_output([exe, "telemetry"], cwd=root, env=env, text=True))
+        fl2 = json.loads(subprocess.check_output([exe, "flows"], cwd=root, env=env, text=True))
+        assert st2["wifi_woe"]["soc"] == "zx279133" and st2["wifi_woe"]["lease"] == 1
+        assert st2["l2br"]["vid_key_active"] == 1 and st2["l2br"]["fdb_hw"] == 4
+        assert tel2["ppe"]["bound_flows"] == 2 and tel2["ppe"]["up_flows"] == 1 and tel2["ppe"]["down_flows"] == 1
+        assert tel2["ppe"]["pppoe_flows"] == 2 and tel2["ppe"]["zcam_used"] == 2
+        assert tel2["ppe"]["wifi_flows"] == 3 and tel2["ppe"]["l2_flows"] == 4
+        assert len(tel2["cpu"]) == 1 and tel2["nnp"]["zcam_used"] == 2
+        assert fl2["bound"] == 2 and len(fl2["entries"]) == 1
+        assert fl2["entries"][0]["proto"] == "TCP" and fl2["entries"][0]["src"] == "192.168.9.254:50000"
+        assert fl2["entries"][0]["nat"] == "100.64.0.2:50000->1.1.1.1:443"
+        assert fl2["entries"][0]["packets"] == 300 and fl2["entries"][0]["bytes"] == 262000
         env.update(PON_SIM="1", PON_SIM_AUTH="admin:",
                    PON_CONF_PATH=str(root / "flash/rw/pon.conf"), PON_ZTE_BASE=str(root / "flash/onutik/pon/"))
         (root / "flash/rw").mkdir(parents=True)
