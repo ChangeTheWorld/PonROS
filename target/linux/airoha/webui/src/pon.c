@@ -949,6 +949,27 @@ static bool control_available(void) {
     return sim() || (!access(BASE "bin/ponctl", X_OK) && !access(BASE "apply.sh", R_OK));
 }
 
+static void zte_lof(Json *line, Json *driver) {
+    Json *sync = get(driver, "ds_synced");
+    double n = cJSON_GetNumberValue(sync);
+    const char *s = value(driver, "ds_synced");
+    if (cJSON_IsTrue(sync) || n == 1 || !strcmp(s, "1") || !strcmp(s, "true"))
+        str(line, "lof", "0");
+    else if (cJSON_IsFalse(sync) || n == 0 || !strcmp(s, "0") || !strcmp(s, "false"))
+        str(line, "lof", "1");
+    else
+        cJSON_AddNullToObject(line, "lof");
+}
+
+static Json *zte_gem_slot(Json *snapshot, Json *id) {
+    Json *slot;
+    cJSON_ArrayForEach(slot, get(get(snapshot, "l2br"), "slots")) {
+        if (cJSON_GetNumberValue(get(slot, "gem_id")) == cJSON_GetNumberValue(id))
+            return slot;
+    }
+    return NULL;
+}
+
 static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *hw, bool diag) {
     const char *mode = value(line, "mode");
     bool ep = *mode == 'e';
@@ -979,10 +1000,10 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
             if (*value(driver, "mode"))
                 cJSON_SetValuestring(get(line, "mode"), value(driver, "mode"));
             copy(line, "los", get(driver, "rx_los"));
-            copy(line, "lof", get(driver, "ds_synced"));
+            zte_lof(line, driver);
             copy(line, "onu_id", get(driver, "onu_id_num"));
-            copy(line, "gem", get(driver, "flow_count"));
-            copy(line, "tcont", get(driver, "flow_count"));
+            copy(line, "gem", get(pond_status, "gem_port_count"));
+            copy(line, "tcont", get(pond_status, "tcont_count"));
             copy(line, "llid", get(driver, "epon") ? get(get(driver, "epon"), "assigned_llid") : NULL);
             copy(line, "counters", get(driver, "omci_rx_cnt"));
         }
@@ -1118,20 +1139,35 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
         cJSON_AddNullToObject(dp, "pon1_tx_mbps");
     }
     globfree(&paths);
-    if (a && !ep && connected) {
-        char *raw = pond("datapath");
-        Json *graph = raw ? cJSON_Parse(raw) : NULL, *candidate;
-        free(raw);
-        Json *rows = get(graph, "candidates");
+    bool zte = zte_backend();
+    Json *rows = zte ? get(get(snapshot, "datapath"), "candidates") : NULL;
+    if (!ep && (rows || (a && connected))) {
+        Json *graph = NULL, *candidate;
+        if (!rows) {
+            char *raw = pond("datapath");
+            graph = raw ? cJSON_Parse(raw) : NULL;
+            free(raw);
+            rows = get(graph, "candidates");
+        }
         bool single = cJSON_GetArraySize(rows) == 1;
         cJSON_ArrayForEach(candidate, rows) {
             Json *vid = get(candidate, "vlan_id");
-            // The driver only exposes aggregate XGEM counters.
-            Json *counts = single ? get(snapshot, "counters") : NULL;
-            Json *g = gem(dp, get(candidate, "gem_id"), get(candidate, "alloc_id"),
-                          cJSON_GetNumberValue(vid) == 65535 ? NULL : vid, get(counts, "xgem_rx"),
-                          get(counts, "xgem_tx"));
-            copy(g, "tcont", get(candidate, "tcont"));
+            Json *id = get(candidate, "gem_id"), *tcont = get(candidate, "tcont");
+            // Airoha only exposes aggregate XGEM counters. ZTE monitors each direction separately.
+            Json *counts = single && !zte ? get(snapshot, "counters") : NULL;
+            Json *rx = get(counts, "xgem_rx"), *tx = get(counts, "xgem_tx");
+            if (zte) {
+                Json *slot = zte_gem_slot(snapshot, id);
+                if (!cJSON_IsNumber(tcont))
+                    tcont = get(slot, "tcont_idx");
+                if (cJSON_GetNumberValue(get(slot, "rx_mon_slot")) >= 0)
+                    rx = get(slot, "drsmt_rx_pkts");
+                if (cJSON_GetNumberValue(get(slot, "tx_mon_slot")) >= 0)
+                    tx = get(slot, "ugem_tx_pkts");
+            }
+            Json *g = gem(dp, id, get(candidate, "alloc_id"),
+                          cJSON_GetNumberValue(vid) == 65535 ? NULL : vid, rx, tx);
+            copy(g, "tcont", tcont);
             if (truth(candidate, "multicast"))
                 cJSON_SetValuestring(get(g, "direction"), "downstream");
             Json *pbit = get(candidate, "pbit_mask");
