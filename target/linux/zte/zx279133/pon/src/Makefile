@@ -3,8 +3,8 @@ OUT ?= .
 CC ?= aarch64-linux-gnu-gcc
 CFLAGS ?= -O2
 CPPFLAGS += -I$(CURDIR) -I$(KERNEL_SRC)/include/uapi
-CFLAGS += -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -ffunction-sections -fdata-sections
-LDFLAGS += -static -Wl,--gc-sections
+CFLAGS += -std=gnu11 -DZTE_CORE_PON_STANDALONE -D_GNU_SOURCE -Wall -Wextra -Wno-cpp -ffunction-sections -fdata-sections
+LDFLAGS ?= -static -Wl,--gc-sections
 POND_OBJS := uci_cfg.o omci_mib.o omci_flow.o epon_oam.o main.o
 PONCTL_OBJS := uci_cfg.o ponctl.o
 PONCAL_OBJS := uci_cfg.o pon_calibrate.o pon_calib_bin.o zte_core_common.o

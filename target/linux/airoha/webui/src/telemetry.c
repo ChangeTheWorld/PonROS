@@ -377,7 +377,51 @@ void init_hardware(void) {
     }
 }
 
+
+static bool zte_backend(void) {
+    const char *forced = getenv("PON_BACKEND");
+    return (forced && !strcmp(forced, "zte")) ||
+           (!access(SYSFS "kernel/debug/zx279133-flows-19000000.ethernet", F_OK) &&
+            access(PPE, F_OK)) ||
+           (!access(SYSFS "kernel/debug/zx279133_wifi", F_OK) && access(PPE, F_OK));
+}
+
+static void zte_debug_object(FILE *out, const char *path) {
+    FILE *f = fopen(path, "r");
+    char key[96], value[256], line[512];
+    bool comma = false;
+    fputc('{', out);
+    while (f && fgets(line, sizeof(line), f)) {
+        if (sscanf(line, " %95[^:= \t] %255s", key, value) != 2)
+            continue;
+        if (!comma) comma = true; else fputc(',', out);
+        quote(out, key);
+        fputc(':', out);
+        char *end;
+        unsigned long long n = strtoull(value, &end, 0);
+        if (end != value && !*end) fprintf(out, "%llu", n); else quote(out, value);
+    }
+    if (f) fclose(f);
+    fputc('}', out);
+}
+
+static void zte_status(FILE *out) {
+    char model[256];
+    load(DT "model", model, sizeof(model));
+    model[strcspn(model, "\r\n")] = 0;
+    fprintf(out, "{\"platform\":\"zte\",\"soc\":\"ZX279133\",\"model\":");
+    quote(out, model[0] ? model : "ZTE ZXHN G7715V5");
+    fputs(",\"nnp\":true,\"npu\":true,\"ethernet\":{\"pon1\":\"eth1\",\"lan1\":\"ether0\",\"lan2\":\"ether1\",\"lan3\":\"ether2\",\"lan4\":\"ether3\"},\"flows\":", out);
+    zte_debug_object(out, SYSFS "kernel/debug/zx279133-flows-19000000.ethernet");
+    fputs(",\"wifi_woe\":", out);
+    zte_debug_object(out, SYSFS "kernel/debug/zx279133_wifi");
+    fputs(",\"l2br\":", out);
+    zte_debug_object(out, SYSFS "kernel/debug/zx279133-l2br");
+    fputs(",\"reserved\":[", out); reserved(out); fputs("]}", out);
+}
+
 void status(FILE *out, const char *auth) {
+    if (zte_backend()) { zte_status(out); return; }
     struct utsname uts;
     uname(&uts);
     struct timespec up;
@@ -535,6 +579,13 @@ struct traffic {
 static struct traffic gdm[4];
 static counter last_ms, last_bytes, last_packets;
 static void sample(FILE *out) {
+    if (zte_backend()) {
+        fprintf(out, "{\"timestamp_ms\":%llu,\"platform\":\"zte\",\"nnp\":", now_ms());
+        zte_debug_object(out, SYSFS "kernel/debug/zx279133-flows-19000000.ethernet");
+        fputs(",\"wifi_woe\":", out); zte_debug_object(out, SYSFS "kernel/debug/zx279133_wifi");
+        fputs(",\"l2br\":", out); zte_debug_object(out, SYSFS "kernel/debug/zx279133-l2br");
+        fputs(",\"radios\":[]}", out); return;
+    }
     counter ms = now_ms();
     double dt = last_ms ? ms - last_ms : 0;
     double mbps = dt ? 0.008 / dt : 0, kpps = dt ? 1 / dt : 0;

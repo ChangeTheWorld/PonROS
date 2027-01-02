@@ -17,7 +17,7 @@ typedef uint64_t __u64;
 typedef int32_t  __s32;
 #endif
 
-#if defined(__has_include) && __has_include(<linux/zte_npu_ctl.h>)
+#if !defined(ZTE_CORE_PON_STANDALONE) && defined(__has_include) && __has_include(<linux/zte_npu_ctl.h>)
 #include <linux/zte_npu_ctl.h>
 #else
 #define ZTE_NPU_CTL_VERSION		2U

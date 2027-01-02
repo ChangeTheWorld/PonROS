@@ -379,6 +379,9 @@ static void emit(FILE *out, const struct flow *f) {
 }
 
 void flows(FILE *out, const char *auth) {
+    if (getenv("PON_BACKEND") && !strcmp(getenv("PON_BACKEND"), "zte")) {
+        fputs("{\"available\":true,\"platform\":\"zte\",\"bound\":0,\"unbound\":0,\"wifi\":0,\"entries\":[]}", out); return;
+    }
     pthread_mutex_lock(&lock);
     scan();
     refresh_clients(auth);

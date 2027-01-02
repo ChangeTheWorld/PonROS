@@ -6,7 +6,7 @@ web=/home/web/webfig
 copy=/ram/webfig
 pidfile=/ram/npu-webui-d.pid
 
-[ -d /sys/kernel/debug/ppe ] || mount -t debugfs debugfs /sys/kernel/debug || :
+[ -f /proc/filesystems ] && grep -qw debugfs /proc/filesystems && mountpoint -q /sys/kernel/debug 2>/dev/null || mount -t debugfs debugfs /sys/kernel/debug || :
 if ! grep -q " $web " /proc/mounts || ! [ "$copy" -ef "$web" ]; then
     mkdir -p "$copy"
     cp -a "$web/." "$copy/"
@@ -38,6 +38,7 @@ if [ -s "$pidfile" ]; then
     esac
 fi
 firmware=/flash/onutik/wifi/firmware/airoha/en7581_MT7916_npu_rv32.bin
+[ -r "$firmware" ] || firmware=/flash/onutik/wifi/firmware/zte/zx279133-npu.bin
 if [ -r "$firmware" ]; then
     export NPU_SHA256="$(sha256sum "$firmware" | cut -c1-12)"
 fi
