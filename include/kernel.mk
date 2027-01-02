@@ -24,7 +24,7 @@ endif
 	for item in $(BUILTINS); do grep -Fx "CONFIG_$$item=y" "$(OBJ)/.config"; done
 
 kernel: prepare
-	+$(KMAKE) -j$(JOBS) Image modules $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
+	+$(KMAKE) Image modules $(if $(DEVICE_DTS),$(BOARD)/$(DEVICE_DTS).dtb)
 	grep -Fx '7.4.0' "$(OBJ)/include/config/kernel.release"
 ifneq ($(DEVICE_DTS),)
 	if [[ "$(SUBTARGET)" == "zx279133" ]]; then \
