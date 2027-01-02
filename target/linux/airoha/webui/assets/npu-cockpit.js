@@ -710,10 +710,45 @@
     "epon-10g-1g": "10G-EPON · 10G/1G",
     "epon-10g-10g": "10G-EPON · 10G/10G",
   };
+  const ponModeOptions = {
+    airoha: {
+      "": ponModes[""],
+      xgpon: ponModes.xgpon,
+      xgspon: ponModes.xgspon,
+      "epon-10g-1g": ponModes["epon-10g-1g"],
+      "epon-10g-10g": ponModes["epon-10g-10g"],
+    },
+    zte: {
+      "": ponModes[""],
+      gpon: ponModes.gpon,
+      xgpon: ponModes.xgpon,
+      xgspon: ponModes.xgspon,
+      epon: ponModes.epon,
+      "epon-10g-1g": ponModes["epon-10g-1g"],
+      "epon-10g-10g": ponModes["epon-10g-10g"],
+    },
+  };
+  let ponPlatform = "airoha";
+  const normalizedPonMode = (mode) => (mode === "disabled" ? "" : mode);
+  const isEponMode = (mode) => mode === "10gepon" || mode.startsWith("epon");
   const ponOptions = (map) =>
     Object.entries(map)
       .map(([v, label]) => `<option value="${v}">${label}</option>`)
       .join("");
+  function refreshPonModeOptions(platform, selected) {
+    const select = $("#xpon-mode");
+    if (!select) return;
+    const nextPlatform = platform === "zte" ? "zte" : "airoha";
+    const rebuilt = select.dataset.platform !== nextPlatform;
+    ponPlatform = nextPlatform;
+    const value = normalizedPonMode(selected ?? select.value);
+    if (rebuilt) {
+      select.innerHTML = ponOptions(ponModeOptions[ponPlatform]);
+      select.dataset.platform = nextPlatform;
+    }
+    if (rebuilt || selected !== undefined)
+      select.value = Object.prototype.hasOwnProperty.call(ponModeOptions[ponPlatform], value) ? value : "";
+  }
   const ponTable = (
     heads,
     rows,
@@ -811,7 +846,7 @@
       ge_ports: "GE Ports",
     };
     const opts = {
-      mode: ponModes,
+      mode: ponModeOptions[ponPlatform],
       operator: { ctc: "CTC", ieee: "IEEE" },
       omcc_version: Object.fromEntries(
         Array.from({ length: 53 }, (_, i) => {
@@ -890,7 +925,7 @@
     $("#pon-protocol").onclick = (e) => {
       if (e.target.tagName === "BUTTON") protocolTab(e.target.textContent === "EPON OAM");
     };
-    $("#xpon-mode").onchange = (e) => protocolTab(e.target.value.startsWith("epon"));
+    $("#xpon-mode").onchange = (e) => protocolTab(isEponMode(e.target.value));
     $("#pon-form").onclick = (e) => {
       if (!e.target.hasAttribute("data-reveal")) return;
       const input = e.target.previousElementSibling;
@@ -967,6 +1002,7 @@
     try {
       const s = await read(diag ? "diagnostics" : "status");
       if (request !== controller) return;
+      refreshPonModeOptions(s.platform, $("#xpon-mode")?.value);
       $("#pon-sim").hidden = $("#pon-scenarios").hidden = !s.sim_mode;
       $("#pon-updated").textContent = s.available ? new Date().toLocaleTimeString() : "PON unavailable";
       if (diag) {
@@ -1008,13 +1044,14 @@
         const cfg = await read("config");
         if (request !== controller) return;
         ponConfig = cfg;
+        refreshPonModeOptions(ponPlatform, cfg.xpon.mode);
         for (const input of $("#pon-form").elements) {
           if (!input.name) continue;
           const [group, key] = input.name.split(".");
           if (input.type === "checkbox") input.checked = cfg[group][key] === "1";
-          else input.value = cfg[group][key];
+          else input.value = key === "mode" ? normalizedPonMode(cfg[group][key]) : cfg[group][key];
         }
-        protocolTab(cfg.xpon.mode.startsWith("epon"));
+        protocolTab(isEponMode(cfg.xpon.mode));
       }
       const { vlans } = await read("vlans");
       if (request === controller)

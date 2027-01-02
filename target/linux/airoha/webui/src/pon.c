@@ -120,7 +120,7 @@ static bool valid(Json *config) {
         if (!*vendor)
             vendor = value(x, "vendor_id");
         const char *modes[] = {"", "disabled", "gpon", "xgpon", "xgspon", "epon",
-                               "10gepon", "epon-10g-1g", "epon-10g-10g"};
+                               "10gepon", "10gepon_sym", "epon-10g-1g", "epon-10g-10g"};
         bool mode_ok = false;
         for (size_t i = 0; i < COUNT(modes); i++)
             mode_ok |= !strcmp(mode, modes[i]);
@@ -241,7 +241,12 @@ static Json *config_load(void) {
                 if (end) *end = 0;
             }
             if (!strcmp(key, "enabled")) cJSON_SetValuestring(get(x, "enabled"), v);
-            else if (!strcmp(key, "mode")) cJSON_SetValuestring(get(x, "mode"), v);
+            else if (!strcmp(key, "mode")) {
+                if (!strcmp(v, "disabled")) v = "";
+                else if (!strcmp(v, "10gepon")) v = "epon-10g-1g";
+                else if (!strcmp(v, "10gepon_sym")) v = "epon-10g-10g";
+                cJSON_SetValuestring(get(x, "mode"), v);
+            }
             else if (!strcmp(key, "serial_number") || !strcmp(key, "sn")) cJSON_SetValuestring(get(x, "serial_number"), v);
             else if (!strcmp(key, "registration_id") || !strcmp(key, "reg_id") || !strcmp(key, "regid")) cJSON_SetValuestring(get(x, "registration_id"), v);
             else if (!strcmp(key, "vendor_id")) { cJSON_SetValuestring(get(x, "vendor_id"), v); cJSON_SetValuestring(get(m, "vendor_id"), v); cJSON_SetValuestring(get(o, "vendor_id"), v); }
@@ -1216,6 +1221,7 @@ static Json *snapshot(Json *cfg, bool diag, bool privileged) {
     const char *mode = line_mode(cfg);
     flag(out, "sim_mode", sim());
     flag(out, "control_available", control_available());
+    str(out, "platform", zte_backend() ? "zte" : "airoha");
     str(line, "device", value(x, "device"));
     str(line, "netdev", "pon1");
     str(line, "mode", mode);

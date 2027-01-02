@@ -12,6 +12,8 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "target/linux/airoha/webui/src"
+PON_JS = ROOT / "target/linux/airoha/webui/assets/npu-cockpit.js"
+ZTE_UCI = ROOT / "target/linux/zte/zx279133/pon/src/uci_cfg.c"
 HARNESS = r'''
 #define main daemon_main
 #include "npu-webui-d.c"
@@ -29,6 +31,20 @@ int main(int argc, char **argv) {
 '''
 
 def main():
+    pon_js = PON_JS.read_text()
+    mode_section = pon_js[pon_js.index("const ponModes"):pon_js.index("const ponOptions")]
+    options_section = pon_js[pon_js.index("const ponModeOptions"):pon_js.index("let ponPlatform")]
+    assert mode_section.count('"": "Disabled"') == 1
+    assert mode_section.count('disabled: "Disabled"') == 1
+    assert "disabled:" not in options_section and '"10gepon":' not in options_section
+    assert pon_js.count('"": ponModes[""]') == 2
+    assert 'const ponModeOptions = {' in pon_js
+    assert 'gpon: ponModes.gpon' in pon_js and 'epon: ponModes.epon' in pon_js
+    assert pon_js.count('"epon-10g-1g": ponModes["epon-10g-1g"]') == 2
+    assert pon_js.count('"epon-10g-10g": ponModes["epon-10g-10g"]') == 2
+    zte_uci = ZTE_UCI.read_text()
+    assert 'strcasecmp(s, "epon-10g-1g")' in zte_uci
+    assert 'strcasecmp(s, "epon-10g-10g")' in zte_uci
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         for path, text in {
@@ -115,6 +131,11 @@ def main():
         (root / "flash/onutik/pon").mkdir(parents=True)
         (root / "flash/onutik/pon/apply.sh").write_text("#!/bin/sh\nexit 0\n")
         (root / "flash/onutik/pon/apply.sh").chmod(0o755)
+        (root / "flash/rw/pon.conf").write_text(
+            "config pon 'main'\n"
+            " option enabled '1'\n"
+            " option mode '10gepon'\n"
+        )
         auth = "Basic " + base64.b64encode(b"admin:").decode()
         def pon_call(route, payload=""):
             out = subprocess.check_output([exe, "pon-route", route, auth, payload], cwd=root, env=env, text=True)
@@ -122,6 +143,7 @@ def main():
             return int(lines[0]), json.loads("\n".join(lines[1:])) if len(lines) > 1 else None
         code, cfg = pon_call("GET /api/pon/config")
         assert code == 200 and cfg["xpon"]["netdev"] == "pon1"
+        assert cfg["xpon"]["mode"] == "epon-10g-1g"
         body = json.dumps({
             "xpon": {"mode": "xgpon", "serial_number": "ZTEG12345678",
                      "registration_id": "text:customer-123", "pon_mac": "02:27:91:33:00:01"},
@@ -133,6 +155,11 @@ def main():
         code, saved = pon_call("POST /api/pon/config", body)
         assert code == 200 and saved["xpon"]["mode"] == "xgpon"
         assert saved["omci"]["equipment_id"] == "HG8145X6"
+        for mode in ("gpon", "epon", "epon-10g-1g", "epon-10g-10g"):
+            mode_body = json.loads(body)
+            mode_body["xpon"]["mode"] = mode
+            code, mode_saved = pon_call("POST /api/pon/config", json.dumps(mode_body))
+            assert code == 200 and mode_saved["xpon"]["mode"] == mode
         text = (root / "flash/rw/pon.conf").read_text()
         assert "config pon 'main'" in text and "option enabled '1'" in text
         assert "option equipment_id 'HG8145X6'" in text and "option omcc_version '0xb4'" in text
@@ -146,12 +173,17 @@ def main():
         assert reloaded["omci"]["omcc_version"] == "0xb4"
         assert reloaded["omci"]["disable_enhanced_security"] == "1"
         assert reloaded["omci"]["loid"] == "alice" and reloaded["omci"]["vendor_id"] == "HWTC"
+        (root / "flash/rw/pon.conf").write_text(
+            "config pon 'main'\n option mode '10gepon_sym'\n"
+        )
+        code, reloaded_alias = pon_call("GET /api/pon/config")
+        assert code == 200 and reloaded_alias["xpon"]["mode"] == "epon-10g-10g"
         bad = json.dumps({"xpon": {"mode": "invalid"}})
         code, _ = pon_call("POST /api/pon/config", bad)
         assert code == 400
         for route in ("GET /api/pon/diagnostics", "GET /api/pon/status"):
             code, result = pon_call(route)
-            assert code == 200 and result["available"]
+            assert code == 200 and result["available"] and result["platform"] == "zte"
         (root / "proc/cmdline").write_text("onutik.persist=1\n")
         for path, value in {
             "sys/class/mtd/mtd6/name": "kernel\n", "sys/class/mtd/mtd7/name": "ubi\n",
