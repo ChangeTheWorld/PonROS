@@ -509,7 +509,18 @@ static const char *verify_split_tar(byte *data, struct fw_info *info, const char
     info->compatible_match = strstr(values, "zte,g7715v5") || strstr(values, "zte,zxhn-g7715v5") ||
                              strstr((char *)data, "zte,g7715v5") || strstr((char *)data, "zte,zxhn-g7715v5");
     if (!metadata_seen) return "Missing sysupgrade-tar CONTROL metadata";
-    return NULL;
+    if (info->size < 16) return "Missing fwtool trailer";
+    byte *trailer = data + info->size - 16;
+    size_t tsize = be32(trailer + 12);
+    if (memcmp(trailer, "FWx0", 4) || trailer[8] != 1 || tsize < 24 || tsize > 32768 || tsize > info->size)
+        return "Invalid fwtool trailer";
+    if (crc_running(data, info->size - 16) != be32(trailer + 4)) return "fwtool CRC mismatch";
+    struct tree *meta = calloc(1, sizeof(*meta));
+    if (!meta) return "Out of memory";
+    char *json = strndup((char *)data + info->size - tsize + 8, tsize - 24);
+    bool ok = json && strlen(json) == tsize - 24 && metadata(meta, json, override, info);
+    free(json); free(meta);
+    return ok ? NULL : "Invalid fwtool metadata";
 }
 
 static const char *verify(byte *data, struct fw_info *info, const char *override) {
