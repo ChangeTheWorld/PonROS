@@ -63,7 +63,12 @@ jobs:
                 continue
                 ;;
             esac
-            if patch -p1 --forward --batch --no-backup-if-mismatch < "$p" > /tmp/probe/patch.out 2>&1; then
+            if ! patch -p1 --dry-run --forward --batch --no-backup-if-mismatch < "$p" > /tmp/probe/patch.out 2>&1; then
+              skipped=$((skipped + 1))
+              echo "$name (dry-run rejected)" >> /tmp/probe/skipped.txt
+              continue
+            fi
+            if patch -p1 --forward --batch --no-backup-if-mismatch < "$p" >> /tmp/probe/patch.out 2>&1; then
               applied=$((applied + 1))
             else
               failed=$((failed + 1))
@@ -88,6 +93,7 @@ jobs:
           fi
           if [ $rc -eq 0 ]; then
             echo 'CONFIG_ROUTEROS_COMPAT=y' >> /tmp/probe/build/.config
+            echo '# CONFIG_REALTEK_PHY is not set' >> /tmp/probe/build/.config
             make O=/tmp/probe/build olddefconfig >> /tmp/probe/build.log 2>&1
             rc=$?
           fi
