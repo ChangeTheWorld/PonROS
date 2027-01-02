@@ -683,14 +683,15 @@
   function ponOverview(s, vlans) {
     const { line: l, optical: o } = s;
     const los = l.optical_signal === false && !!l.mode;
-    const online = ["O5", "MPCP Registered"].includes(l.state);
+    const isO5 = /^O5(?:\b|\s)/.test(String(l.state || ""));
+    const online = isO5 || l.state === "MPCP Registered";
     const badge = los
       ? "LOS"
-      : l.state === "O5"
+      : isO5
         ? "O5 Online"
         : l.state === "MPCP Registered"
           ? l.state
-            : String(l.state || "").startsWith("O")
+          : String(l.state || "").startsWith("O")
             ? l.state + " Ranging"
             : l.state;
     $("#pon-overview").innerHTML = `<section class="npu-panel pon-hero">

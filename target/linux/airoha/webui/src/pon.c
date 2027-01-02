@@ -569,7 +569,8 @@ static int change_vlan(Json *rows, Json *body, const char *id, const char *auth)
 static char scenario[24];
 static Json *events;
 static unsigned sequence;
-static time_t started;
+static counter started;
+static counter mono_sec(void) { return now_ms() / 1000; }
 static double cleared;
 static const char *line_mode(Json *cfg) {
     const char *mode = value(get(cfg, "xpon"), "mode");
@@ -595,7 +596,7 @@ static void event(const char *proto, const char *level, const char *message) {
     str(e, "message", message);
 }
 static void transition(Json *cfg, const char *reason) {
-    started = time(NULL);
+    started = mono_sec();
     const char *mode = line_mode(cfg);
     event("line", "info", reason);
     if (!*mode)
@@ -660,7 +661,7 @@ static void simulate(Json *cfg, Json *line, Json *opt, Json *agent, Json *dp, Js
         num(line, "llid", 258);
     else
         cJSON_AddNullToObject(line, "llid");
-    num(line, "uptime_s", time(NULL) - started);
+    num(line, "uptime_s", mono_sec() - started);
     num(opt, "rx_power_dbm", !enabled ? -19.4 : los ? -40 : -18.6 + jitter);
     if (enabled && !los)
         num(opt, "tx_power_dbm", 2.4 + jitter);
@@ -780,7 +781,7 @@ static bool apply(char *action) {
     }
     free(data);
     last_apply_error[0] = 0;
-    started = time(NULL);
+    started = mono_sec();
     cleared = 0;
     return true;
 }
@@ -1031,10 +1032,16 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
         }
     }
     flag(out, "available", snapshot || has_frontend || !access("/sys/class/net/pon1/xpon", R_OK));
-    const char *state = !*mode       ? "Disabled"
-                        : !snapshot  ? "Unavailable"
-                        : ep && link ? "MPCP Registered"
-                                     : value(reg, ep ? "mpcp_state" : "onu_state");
+    const char *raw_state = !*mode       ? "Disabled"
+                            : !snapshot  ? "Unavailable"
+                            : ep && link ? "MPCP Registered"
+                                         : value(reg, ep ? "mpcp_state" : "onu_state");
+    char state_buf[32];
+    const char *state = raw_state;
+    if (zte_backend() && !ep && raw_state[0] == 'O' && raw_state[1] >= '1' && raw_state[1] <= '7') {
+        snprintf(state_buf, sizeof(state_buf), "O%c", raw_state[1]);
+        state = state_buf;
+    }
     str(line, "state", state);
     bool has_signal = zte_backend() ? !strcmp(value(reg, "rx_los"), "0")
                                     : truth(phy, "optical_signal");
@@ -1052,10 +1059,10 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
         copy(line, "llid", get(reg, "llid"));
     }
     if (link && !started)
-        started = time(NULL);
+        started = mono_sec();
     if (!link)
         started = 0;
-    num(line, "uptime_s", started ? time(NULL) - started : 0);
+    num(line, "uptime_s", started ? mono_sec() - started : 0);
     if (!zte_backend()) {
         copy(opt, "rx_power_dbm", get(front, "rx_power_dbm"));
         copy(opt, "tx_power_dbm", get(front, "tx_power_dbm"));
@@ -1077,7 +1084,7 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
         str(agent, "ctc_version", version);
     } else
         cJSON_AddNullToObject(agent, "ctc_version");
-    copy(agent, "me_count", get(a, "me_count"));
+    copy(agent, "me_count", get(a, "me_count") ? get(a, "me_count") : get(a, "mib_count"));
     flag(dp, "pon1_link", link);
     int flows = pon_flows();
     if (flows >= 0)
@@ -1096,6 +1103,16 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
             fclose(f);
         *strrchr(dir, '/') = 0;
         rates(dp, dir);
+    } else if (zte_backend()) {
+        glob_t zpaths = {0};
+        glob("/sys/bus/platform/drivers/zx279133-pon/*/net/*", 0, NULL, &zpaths);
+        if (zpaths.gl_pathc)
+            rates(dp, zpaths.gl_pathv[0]);
+        else {
+            cJSON_AddNullToObject(dp, "pon1_rx_mbps");
+            cJSON_AddNullToObject(dp, "pon1_tx_mbps");
+        }
+        globfree(&zpaths);
     } else {
         cJSON_AddNullToObject(dp, "pon1_rx_mbps");
         cJSON_AddNullToObject(dp, "pon1_tx_mbps");
@@ -1192,7 +1209,7 @@ static int action(Json *cfg, Json *body) {
             cJSON_Delete(events);
             events = cJSON_CreateArray();
             if (!started)
-                started = time(NULL);
+                started = mono_sec();
         } else {
             char *data = pond("status");
             Json *a = data ? cJSON_Parse(data) : NULL;
