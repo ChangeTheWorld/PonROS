@@ -7,7 +7,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 
-#define BASE "/flash/ponros/pon/"
+#define BASE "/flash/onutik/pon/"
 #define get cJSON_GetObjectItemCaseSensitive
 #define obj cJSON_AddObjectToObject
 #define str cJSON_AddStringToObject
@@ -57,7 +57,7 @@ static bool atomic_save(const char *path, const char *data) {
     char tmp[4096];
     const char *name = strrchr(path, '/');
     name = name ? name + 1 : path;
-    if (snprintf(tmp, sizeof(tmp), "%.*s.ponros-tmp-%s", (int)(name - path), path, name) >=
+    if (snprintf(tmp, sizeof(tmp), "%.*s.onutik-tmp-%s", (int)(name - path), path, name) >=
         (int)sizeof(tmp))
         return false;
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -72,7 +72,7 @@ static bool atomic_save(const char *path, const char *data) {
     return true;
 }
 static void persist(void) {
-    FILE *f = fopen("/ram/ponros-persist-d.pid", "re");
+    FILE *f = fopen("/ram/onutik-persist-d.pid", "re");
     int pid;
     if (!f)
         return;
@@ -80,7 +80,7 @@ static void persist(void) {
         char path[64];
         struct stat proc, exe;
         snprintf(path, sizeof(path), "/proc/%d/exe", pid);
-        if (!stat(path, &proc) && !stat("/flash/ponros/bin/ponros-persist-d", &exe) &&
+        if (!stat(path, &proc) && !stat("/flash/onutik/bin/onutik-persist-d", &exe) &&
             proc.st_dev == exe.st_dev && proc.st_ino == exe.st_ino)
             kill(pid, SIGUSR1);
     }

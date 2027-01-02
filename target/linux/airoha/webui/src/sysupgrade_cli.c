@@ -47,7 +47,7 @@ int main(int argc, char **argv) {
     close(lock);
     return error != NULL;
 usage:
-    fprintf(stderr, "Usage: ponros-sysupgrade --check [--compat STR] FILE\n"
-                    "       ponros-sysupgrade --flash [--no-keep] [--no-reboot] FILE\n");
+    fprintf(stderr, "Usage: onutik-sysupgrade --check [--compat STR] FILE\n"
+                    "       onutik-sysupgrade --flash [--no-keep] [--no-reboot] FILE\n");
     return 2;
 }

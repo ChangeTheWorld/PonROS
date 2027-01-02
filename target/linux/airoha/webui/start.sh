@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export PATH=/pckg/option/bin:/bin:/sbin
-base=/flash/ponros/webui
+base=/flash/onutik/webui
 web=/home/web/webfig
 copy=/ram/webfig
 pidfile=/ram/npu-webui-d.pid
@@ -37,7 +37,7 @@ if [ -s "$pidfile" ]; then
            fi ;;
     esac
 fi
-firmware=/flash/ponros/wifi/firmware/airoha/en7581_MT7916_npu_rv32.bin
+firmware=/flash/onutik/wifi/firmware/airoha/en7581_MT7916_npu_rv32.bin
 if [ -r "$firmware" ]; then
     export NPU_SHA256="$(sha256sum "$firmware" | cut -c1-12)"
 fi

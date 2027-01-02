@@ -15,8 +15,9 @@
 
 #define MIB (1024u * 1024u)
 #define MOUNT "/ram/persist"
-#define CONFIG MOUNT "/ponros"
-#define BACKUP "/ram/ponros-upgrade-bak"
+#define CONFIG MOUNT "/onutik"
+#define LEGACY_CONFIG MOUNT "/ponros"
+#define BACKUP "/ram/onutik-upgrade-bak"
 #define STATUS "/ram/persist-status.json"
 #define VOLUME "ubi0:rootfs_data"
 #define SYS SYSFS "class/ubi/"
@@ -589,7 +590,7 @@ bool fw_read_only(void) {
         return true;
     for (char *arg = strtok_r(cmdline, " \t\r\n", &save); arg;
          arg = strtok_r(NULL, " \t\r\n", &save)) {
-        if (!strcmp(arg, "ponros.persist=0"))
+        if (!strcmp(arg, "onutik.persist=0"))
             return true;
     }
     // Follow ubi0 to its backing partition. The bootloader is always protected.
@@ -648,7 +649,7 @@ void fw_status(FILE *out) {
     uname(&u);
     char buf[4096], board[256] = "";
     fputs("{\"version\":{", out);
-    FILE *fp = fopen("/flash/ponros/version.txt", "r");
+    FILE *fp = fopen("/flash/onutik/version.txt", "r");
     if (fp) {
         bool first = true;
         while (fgets(buf, sizeof(buf), fp)) {
@@ -700,7 +701,7 @@ void fw_status(FILE *out) {
 }
 
 int fw_lock(void) {
-    int fd = open("/ram/ponros-upgrade.lock", O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+    int fd = open("/ram/onutik-upgrade.lock", O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB)) {
         int saved = errno;
         close(fd);
@@ -719,7 +720,7 @@ static unsigned long sync_count(void) {
 
 static int persist_pid(void) {
     char buf[128], path[64];
-    if (!read_text("/ram/ponros-persist-d.pid", buf, sizeof(buf)))
+    if (!read_text("/ram/onutik-persist-d.pid", buf, sizeof(buf)))
         return 0;
     char *end;
     long pid = strtol(buf, &end, 10);
@@ -730,7 +731,7 @@ static int persist_pid(void) {
         return errno == ENOENT ? 0 : -1;
     buf[strcspn(buf, "\n")] = 0;
     // TASK_COMM_LEN truncates the daemon name on the target kernel.
-    if (strcmp(buf, "ponros-persist-") && strcmp(buf, "ponros-persist-d"))
+    if (strcmp(buf, "onutik-persist-") && strcmp(buf, "onutik-persist-d"))
         return -1;
     return (int)pid;
 }
@@ -741,7 +742,7 @@ static const char *signal_persist(int sig, unsigned timeout, bool required) {
         return NULL;
     unsigned long before = sync_count();
     if (pid <= 1 || kill(pid, sig))
-        return "Cannot signal ponros-persist-d";
+        return "Cannot signal onutik-persist-d";
     counter deadline = now_ms() + timeout;
     do {
         usleep(50000);
@@ -938,10 +939,10 @@ static const char *write_fit(struct layout *layout, byte *data, size_t size) {
     return NULL;
 }
 
-static const char *rebuild(int fd, struct layout *l, byte *data, size_t size, bool ponros,
+static const char *rebuild(int fd, struct layout *l, byte *data, size_t size, bool onutik,
                            bool keep, int state) {
     counter fit = blocks(size, l->leb);
-    if (ponros) {
+    if (onutik) {
         fit = blocks(size + 4 * MIB, l->leb);
         counter minimum = blocks(32 * MIB, l->leb),
                 limit = total_blocks(l) - blocks(16 * MIB, l->leb) - 8;
@@ -1006,9 +1007,24 @@ static const char *rebuild(int fd, struct layout *l, byte *data, size_t size, bo
     return NULL;
 }
 
+static const char *migrate_legacy_config(void) {
+    struct stat st;
+    if (!lstat(CONFIG, &st))
+        return NULL;
+    if (errno != ENOENT)
+        return "Cannot inspect configuration";
+    if (!lstat(LEGACY_CONFIG, &st)) {
+        if (!S_ISDIR(st.st_mode) || rename(LEGACY_CONFIG, CONFIG))
+            return "Cannot migrate legacy configuration";
+    } else if (errno != ENOENT) {
+        return "Cannot inspect legacy configuration";
+    }
+    return NULL;
+}
+
 static const char *install(int fd, struct layout *l, struct fw_info *info, byte *data, bool keep) {
-    bool ponros = !strcasecmp(info->dist, "PonROS");
-    bool resize = info->needs_resize || (!keep && !ponros);
+    bool onutik = !strcasecmp(info->dist, "ONUTik");
+    bool resize = info->needs_resize || (!keep && !onutik);
     int state = mounted();
     if (state < 0)
         return "Unexpected persistence mount";
@@ -1028,6 +1044,11 @@ static const char *install(int fd, struct layout *l, struct fw_info *info, byte 
             return "Cannot mount configuration for backup or wipe";
         state = 1;
     }
+	if (state) {
+		const char *migration = migrate_legacy_config();
+		if (migration)
+			return migration;
+	}
     const char *error = NULL;
     if (keep)
         error = signal_persist(SIGUSR1, 2500, false);
@@ -1036,7 +1057,7 @@ static const char *install(int fd, struct layout *l, struct fw_info *info, byte 
     if (error)
         return error;
     if (resize)
-        return rebuild(fd, l, data, info->size, ponros, keep, state);
+        return rebuild(fd, l, data, info->size, onutik, keep, state);
     if (!keep && state && (!tree(CONFIG, NULL) || !flush_mount()))
         return "Cannot erase configuration";
     return write_fit(l, data, info->size);

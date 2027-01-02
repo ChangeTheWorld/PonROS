@@ -1055,8 +1055,8 @@
     $("#fw-badge").textContent = error || "Verified & Compatible";
     $("#fw-details").replaceChildren();
     if (info) {
-      const ponros = info.dist.toLowerCase() === "ponros";
-      $("#fw-keep").checked = ponros;
+      const onutik = ["onutik", "ponros"].includes(info.dist.toLowerCase());
+      $("#fw-keep").checked = onutik;
       const hashes = [info.crc32 && "CRC32", info.sha1 && "SHA1", info.fit_sha256 && "SHA-256"]
         .filter(Boolean)
         .join(" / ");
@@ -1065,7 +1065,7 @@
         <span>${mib(info.size)}</span><code title="${esc(info.sha256)}">SHA-256 ${esc(info.sha256.slice(0, 16))}…</code>
         <span class="green">FIT ${hashes} ✓</span></div>
         ${info.needs_resize ? '<p class="amber">The fit volume will resize automatically.</p>' : ""}
-        ${ponros ? "" : '<p class="amber">For PonWrt or OpenWrt, leave configuration unchecked for a clean installation. The router address may change.</p>'}
+        ${onutik ? "" : '<p class="amber">For PonWrt or OpenWrt, leave configuration unchecked for a clean installation. The router address may change.</p>'}
         ${info.enough_space ? "" : '<p class="rose">UBI storage is unavailable or has insufficient space.</p>'}`;
     }
     fwButtons();
@@ -1185,7 +1185,7 @@
         reconnecting = true;
         auth = "";
         banner("Rebooting router… waiting for reconnection…");
-        const switching = action === "flash" && image.dist.toLowerCase() !== "ponros";
+        const switching = action === "flash" && !["onutik", "ponros"].includes(image.dist.toLowerCase());
         setTimeout(reconnect, 5000, switching);
       }
     } catch (e) {
