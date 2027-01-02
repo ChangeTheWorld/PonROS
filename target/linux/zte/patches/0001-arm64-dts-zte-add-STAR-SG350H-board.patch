@@ -10,10 +10,10 @@ index 67b3746fc..9a6f6bd18 100644
 +dtb-$(CONFIG_ARCH_ZX279133) += zx279133-star-sg350h.dtb
 diff --git a/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts b/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts
 new file mode 100644
-index 000000000..1832ee4fd
+index 000000000..b0dc9e447
 --- /dev/null
 +++ b/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,314 @@
 +// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 +/*
 + * Device tree for the STAR SG350H GPON router (ZTE ZX279133).  No FTTR
@@ -234,6 +234,7 @@ index 000000000..1832ee4fd
 +	memory-region = <&bmu_reserved>, <&se_hash_reserved>, <&idm_reserved>;
 +	memory-region-names = "bmu", "se-hash", "idm";
 +	phy-mode = "2500base-x";
++	phy-handle = <&gpy211c>;
 +	pcs-handle = <&xpcs0>;
 +	phys = <&uni_serdes>;
 +	phy-names = "serdes";
