@@ -1,0 +1,329 @@
+diff --git a/arch/arm64/boot/dts/zte/Makefile b/arch/arm64/boot/dts/zte/Makefile
+index 67b3746fc..9a6f6bd18 100644
+--- a/arch/arm64/boot/dts/zte/Makefile
++++ b/arch/arm64/boot/dts/zte/Makefile
+@@ -1,2 +1,3 @@
+-# SPDX-License-Identifier: GPL-2.0-only
+-dtb-$(CONFIG_ARCH_ZX279133) += zx279133-zte-g7715v5.dtb
++# SPDX-License-Identifier: GPL-2.0-only
++dtb-$(CONFIG_ARCH_ZX279133) += zx279133-zte-g7715v5.dtb
++dtb-$(CONFIG_ARCH_ZX279133) += zx279133-star-sg350h.dtb
+diff --git a/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts b/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts
+new file mode 100644
+index 000000000..1832ee4fd
+--- /dev/null
++++ b/arch/arm64/boot/dts/zte/zx279133-star-sg350h.dts
+@@ -0,0 +1,313 @@
++// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++/*
++ * Device tree for the STAR SG350H GPON router (ZTE ZX279133).  No FTTR
++ * companion (ZX279201), no Wi-Fi radio; RAMBoot bring-up leaves the
++ * flash controllers untouched.
++ */
++/dts-v1/;
++
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++#include <dt-bindings/leds/common.h>
++#include "zx279133.dtsi"
++
++/ {
++	model = "STAR SG350H";
++	compatible = "star,sg350h", "zte,sg351-sg350-v1.1", "zte,zx279133";
++
++	aliases {
++		/* diag.sh blinks this lamp during preinit/upgrade and leaves
++		 * it solid once userspace is up. */
++		led-boot = &led_power;
++		led-failsafe = &led_power;
++		led-running = &led_power;
++		led-upgrade = &led_power;
++		serial0 = &uart0;
++		i2c0 = &i2c0;
++		i2c1 = &i2c1;
++		watchdog0 = &watchdog1;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++		bootargs = "console=ttyAMA0,115200n8 earlycon=zteuart,mmio32,0x10d0d000 brd.max_part=8 rdinit=/init";
++	};
++
++	memory@80000000 {
++		device_type = "memory";
++		reg = <0x0 0x80000000 0x0 0x20000000>;
++	};
++
++	reserved-memory {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		linux_cma: linux-cma {
++			compatible = "shared-dma-pool";
++			reusable;
++			size = <0x0 0x06000000>;
++			alignment = <0x0 0x00200000>;
++			linux,cma-default;
++		};
++
++		ipsec_reserved: buffer@8f800000 {
++			reg = <0x0 0x8f800000 0x0 0x00200000>;
++			no-map;
++		};
++
++		bmu_reserved: bmu {
++			size = <0x0 0x01300000>;
++			alignment = <0x0 0x1000>;
++			no-map;
++		};
++
++		se_hash_reserved: se-hash {
++			size = <0x0 0x01000000>;
++			alignment = <0x0 0x1000>;
++			no-map;
++		};
++
++		idm_reserved: idm {
++			size = <0x0 0x00a00000>;
++			alignment = <0x0 0x1000>;
++			no-map;
++		};
++
++		/* EL3 Secure Monitor / PSCI resident region (OEM patch=9ff70000). */
++		secmon_reserved: buffer@9ff70000 {
++			reg = <0x0 0x9ff70000 0x0 0x00090000>;
++			no-map;
++		};
++	};
++
++	/*
++	 * Front-panel lamps, all active low (OEM "SG351 / V6.0" profile).
++	 */
++	leds {
++		compatible = "gpio-leds";
++
++		led_power: power {
++			gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = LED_FUNCTION_POWER;
++			default-state = "on";
++			retain-state-shutdown;
++		};
++
++		led_pon {
++			gpios = <&gpio3 15 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "pon";
++			default-state = "off";
++		};
++
++		led_los {
++			gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_RED>;
++			function = "los";
++			default-state = "off";
++		};
++
++		led_net {
++			gpios = <&gpio1 8 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "net";
++			default-state = "off";
++		};
++
++		/* One lamp per socket, bound to its own root port for usbport. */
++		led_usb1 {
++			gpios = <&gpio2 3 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "usb1";
++			linux,default-trigger = "usbport";
++			trigger-sources = <&usb2_port1>;
++			default-state = "off";
++		};
++
++		led_usb2 {
++			gpios = <&gpio2 6 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "usb2";
++			linux,default-trigger = "usbport";
++			trigger-sources = <&usb3_port1>;
++			default-state = "off";
++		};
++	};
++
++	keys {
++		compatible = "gpio-keys";
++
++		button-reset {
++			label = "reset";
++			gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_RESTART>;
++			debounce-interval = <60>;
++		};
++	};
++
++	soc {
++		/* Preserve OEM U-Boot bdinfo contract ("SG351", "V6.0", id 0x80003). */
++		bdinfo@0 {
++			compatible = "zxic,zx279133-board", "zxic,zx-board";
++			board_info_id = <0x80003>;
++			board_info_name = "SG351", "V6.0";
++			uni_info = <0x0 0x1 0x0 0x1 0x0 0x0 0x1 0x5
++			            0x1 0x5 0x0 0x0 0x0 0x1 0x0 0x1
++			            0x1 0x6 0x0 0x2 0x0 0x0 0x0 0x1
++			            0x0 0x1 0x1 0x6 0x0 0x2 0x0 0x0
++			            0x0 0x1 0x0 0x0 0x0 0x1 0x0>;
++			enet_info = <0x0 0x1 0x0 0x1 0x1 0x3 0x0 0x1
++			             0x0 0x1 0x1 0x2 0x0 0x1 0x0 0x1
++			             0x1 0x1 0x0 0x1 0x0 0x1 0x1 0x0>;
++		};
++	};
++
++	thermal-zones {
++		soc-thermal {
++			thermal-sensors = <&pvt>;
++		};
++	};
++};
++
++&mdio0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&mdio0_pins>;
++	status = "okay";
++
++	phy11: ethernet-phy@b {
++		compatible = "ethernet-phy-ieee802.3-c22";
++		reg = <0xb>;
++	};
++
++	phy12: ethernet-phy@c {
++		compatible = "ethernet-phy-ieee802.3-c22";
++		reg = <0xc>;
++	};
++
++	phy13: ethernet-phy@d {
++		compatible = "ethernet-phy-ieee802.3-c22";
++		reg = <0xd>;
++	};
++};
++
++&mdio1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&mdio1_pins>;
++	status = "okay";
++
++	gpy211c: ethernet-phy@7 {
++		compatible = "ethernet-phy-ieee802.3-c22";
++		reg = <0x7>;
++		zte,led0-active-low;
++	};
++};
++
++/*
++ * XMAC0 links the GPY211C copper PHY over UNI SerDes 2500BASE-X.  The
++ * three GE ports match reversed panel silkscreen: port@1=lan2,
++ * port@2=lan3, port@3=lan4.
++ */
++&nppt {
++	label = "lan1";
++	ros-name = "ether1";
++	zte,direct-multi-port;
++	zte,primary-xmac = <0>;
++	zte,primary-hw-port = <5>;
++	memory-region = <&bmu_reserved>, <&se_hash_reserved>, <&idm_reserved>;
++	memory-region-names = "bmu", "se-hash", "idm";
++	phy-mode = "2500base-x";
++	pcs-handle = <&xpcs0>;
++	phys = <&uni_serdes>;
++	phy-names = "serdes";
++	status = "okay";
++
++	/*
++	 * Upstream PON ONU interface on I2C0 (GN25L95 BOSA driven by
++	 * zte-pond).  Claim p2-2 via pon_ben_pins so PON TX is TDMA
++	 * burst-gated by the MAC; defer TX until calibrated and
++	 * SN-configured.
++	 */
++	pon_port: pon {
++		compatible = "zte,zx279133-pon";
++		label = "pon";
++		ros-name = "pon1";
++		zte,pri-i2c = <&i2c0>;
++		interrupts = <GIC_SPI 6 IRQ_TYPE_LEVEL_HIGH>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&pon_ben_pins>;
++		txp-gpios = <&gpio0 9 GPIO_ACTIVE_LOW>;
++		opsd-gpios = <&gpio2 1 GPIO_ACTIVE_HIGH>;
++		zte,defer-tx-until-configured;
++		zte,gpon-serdes-a0 = <0x55555555>;
++	};
++
++	ge-ports {
++		compatible = "zte,zx279133-direct-ge-ports";
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		port@1 {
++			reg = <1>;
++			label = "lan2";
++			ros-name = "ether2";
++			phy-handle = <&phy11>;
++			phy-mode = "gmii";
++		};
++
++		port@2 {
++			reg = <2>;
++			label = "lan3";
++			ros-name = "ether3";
++			phy-handle = <&phy12>;
++			phy-mode = "gmii";
++		};
++
++		port@3 {
++			reg = <3>;
++			label = "lan4";
++			ros-name = "ether4";
++			phy-handle = <&phy13>;
++			phy-mode = "gmii";
++		};
++	};
++};
++
++&msi0 {
++	status = "okay";
++};
++
++&pvt {
++	status = "okay";
++};
++
++&uart0 {
++	status = "okay";
++};
++
++&i2c0 {
++	status = "okay";
++};
++
++&usb2 {
++	status = "okay";
++};
++
++&usb3 {
++	status = "okay";
++};
++
++&uni_serdes {
++	status = "okay";
++};
++
++&xpcs0 {
++	status = "okay";
++};
++
++&watchdog1 {
++	timeout-sec = <60>;
++	zte,restart-watchdog;
++	status = "okay";
++};

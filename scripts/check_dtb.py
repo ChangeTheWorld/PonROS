@@ -10,6 +10,7 @@ from functools import lru_cache
 GPY = (7, '67c9.de10', 34)
 AIR = (15, '03a2.a411', 31)
 G7715V5 = 'zte,g7715v5'
+SG350H = 'star,sg350h'
 AN7581 = {
     'fiberhome,hg5585f-ct': (GPY, 0, 0x2010),
     'fiberhome,hg5585f-cu': (None, 0, 0x2010),
@@ -19,7 +20,7 @@ AN7581 = {
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('dtb')
 parser.add_argument('--mode', choices=('raw', 'ramboot', 'sysupgrade'))
-parser.add_argument('--board', choices=(*AN7581, G7715V5))
+parser.add_argument('--board', choices=(*AN7581, G7715V5, SG350H))
 args = parser.parse_args()
 
 
@@ -175,8 +176,88 @@ def check_g7715v5(mode, boot):
     print(G7715V5, 'ether1 (2500BASE-X), ether2..4 (GE), pon1 and USB OK, FTTR disabled')
 
 
+def check_sg350h(mode, boot):
+    expect('/', 'compatible', 'star,sg350h zte,sg351-sg350-v1.1 zte,zx279133')
+    for arg in ('brd.max_part=8', 'rdinit=/init'):
+        require(arg in boot, f'Missing {arg}')
+    if mode != 'raw' or has('/chosen', 'zxic,bootargs'):
+        expect('/chosen', 'zxic,bootargs', prop('/chosen', 'bootargs'))
+
+    eth = '/soc/ethernet@19000000'
+    mdio0 = '/soc/mdio@14f01000'
+    mdio1 = '/soc/mdio@14f02000'
+    for node in (eth, mdio0, mdio1, eth + '/pon', '/soc/usb@15008000',
+                 '/soc/usb@15010000'):
+        active(node)
+    if mode != 'raw':
+        for arg in ('ros_ppe=1', 'nf_conntrack.acct=1'):
+            require(boot.count(arg) == 1, f'Missing or duplicate {arg}')
+    expect(eth, 'label', 'lan1')
+    expect(eth, 'ros-name', 'ether1')
+    expect(eth, 'phy-mode', '2500base-x')
+    expect(eth, 'zte,primary-xmac', '0', 'u')
+    expect(eth, 'zte,primary-hw-port', '5', 'u')
+    for name in ('zte,direct-multi-port',):
+        expect(eth, name, '', 'x')
+    for name, path in [('phys', '/soc/phy@16100000'),
+                       ('pcs-handle', '/soc/ethernet-pcs@1a000000')]:
+        active(path)
+        expect(eth, name, handles_for(path), 'x')
+    require(not has(eth, 'zte,companion-lan'), 'SG350H has no FTTR companion')
+    require(not has(eth, 'fixed-link'), 'SG350H wires a real PHY')
+    gpy = mdio1 + '/ethernet-phy@7'
+    active(gpy)
+    expect(eth, 'phy-handle', handles_for(gpy), 'x')
+    expect(gpy, 'compatible', 'ethernet-phy-ieee802.3-c22')
+    expect(gpy, 'reg', '7', 'u')
+    for port, (lan, phy) in enumerate((('lan2', 'b'), ('lan3', 'c'),
+                                       ('lan4', 'd')), 1):
+        node = f'{eth}/ge-ports/port@{port}'
+        phy_node = f'{mdio0}/ethernet-phy@{phy}'
+        active(node)
+        active(phy_node)
+        expect(node, 'label', lan)
+        expect(node, 'ros-name', f'ether{port + 1}')
+        expect(node, 'phy-mode', 'gmii')
+        expect(node, 'phy-handle', handles_for(phy_node), 'x')
+        expect(phy_node, 'compatible', 'ethernet-phy-ieee802.3-c22')
+    expect(eth + '/pon', 'ros-name', 'pon1')
+    expect(eth + '/pon', 'zte,pri-i2c', handles_for('/soc/i2c@14f03000'), 'x')
+    expect(eth + '/pon', 'pinctrl-names', 'default')
+    expect(eth + '/pon', 'pinctrl-0',
+           handles_for('/soc/pinctrl@10e20000/pon-ben-pins'), 'x')
+    expect(eth + '/pon', 'txp-gpios', f'{handles_for("/soc/gpio@10d10000")} 9 1', 'x')
+    expect(eth + '/pon', 'opsd-gpios', f'{handles_for("/soc/gpio@10d10080")} 1 0', 'x')
+    expect(eth + '/pon', 'zte,defer-tx-until-configured', '', 'x')
+    require(not has(eth + '/pon', 'zte,keep-txp-gpio-mux'),
+            'pon node must not keep p2-2 as GPIO')
+
+    tree = subprocess.check_output(
+        ['dtc', '-q', '-I', 'dtb', '-O', 'dts', args.dtb], text=True)
+    names = re.findall(r'^\s*ros-name\s*=\s*"([^"]+)";', tree, re.M)
+    require(sorted(names) == ['ether1', 'ether2', 'ether3', 'ether4', 'pon1'],
+            f'Invalid ros-name set {sorted(names)}')
+
+    reserved = '/reserved-memory/'
+    pools = [reserved + name for name in ('bmu', 'se-hash', 'idm')]
+    expect(eth, 'memory-region-names', 'bmu se-hash idm')
+    expect(eth, 'memory-region', handles_for(*pools), 'x')
+    for node, size in zip(pools, ('1300000', '1000000', 'a00000')):
+        expect(node, 'size', f'0 {size}', 'x')
+        expect(node, 'no-map', '', 'x')
+    require(not has('/soc/spi@10d0f000', 'status') or
+            prop('/soc/spi@10d0f000', 'status') == 'disabled',
+            'RAMBoot images must not touch the SPI-NAND flash')
+    require(not has('/soc/nand-controller@1000000', 'status') or
+            prop('/soc/nand-controller@1000000', 'status') == 'disabled',
+            'RAMBoot images must not touch the Denali NAND flash')
+    print(SG350H, 'ether1 (2500BASE-X GPY211C), ether2..4 (GE), pon1, '
+          'RAMBoot flashless OK')
+
+
 board = prop('/', 'compatible').split()[0]
-require(board in (*AN7581, G7715V5) and args.board in (None, board), f'Unexpected board {board}')
+require(board in (*AN7581, G7715V5, SG350H) and args.board in (None, board),
+        f'Unexpected board {board}')
 boot = prop('/chosen', 'bootargs').split()
 flags = [arg for arg in boot if arg.startswith('onutik.persist=')]
 modes = {'raw': [], 'ramboot': ['onutik.persist=0'], 'sysupgrade': ['onutik.persist=1']}
@@ -184,6 +265,9 @@ mode = args.mode or next((k for k, v in modes.items() if flags == v), None)
 require(mode and flags == modes[mode], 'Invalid onutik.persist bootarg')
 if board == G7715V5:
     check_g7715v5(mode, boot)
+    sys.exit(0)
+if board == SG350H:
+    check_sg350h(mode, boot)
     sys.exit(0)
 
 phy, cal_offset, serial_offset = AN7581[board]

@@ -8,7 +8,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [fiberhome_hg5585f-ct, qemu_virt]
+        # Branch-scoped bring-up matrix: only the SG350H RAMBoot build.
+        profile: [star_sg350h]
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
@@ -50,6 +51,9 @@ jobs:
       - name: Build and audit QEMU, then probe PCI and MMIO
         if: matrix.profile == 'qemu_virt'
         run: make test-qemu
+      - name: Build and audit STAR SG350H
+        if: matrix.profile == 'star_sg350h'
+        run: make CONFIG=configs/${{ matrix.profile }}.config
       - name: Verify artifacts
         run: |
           for dir in bin/targets/*/*; do

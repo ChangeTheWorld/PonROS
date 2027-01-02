@@ -12,11 +12,14 @@ ifeq ($(KERNEL_SRC),)
 		git -C "$(LINUX)" fetch --depth 1 "$(KERNEL_GIT_URL)" "$(KERNEL_GIT_REV)"
 	git -C "$(LINUX)" checkout -q --detach "$(KERNEL_GIT_REV)"
 endif
+	for patch in $(KERNEL_PATCHES); do patch -d "$(LINUX)" -p1 < "$$patch"; done
 	test -f "$(LINUX)/arch/arm64/configs/qemu_ros_defconfig"
 	mkdir -p "$(OBJ)" "$(OUT)"
 	+$(KMAKE) qemu_ros_defconfig
 ifneq ($(DEVICE_DTS),)
 	+$(KMAKE) $(SUBTARGET)_ros.config
+	for fragment in $(KERNEL_CONFIG_FRAGMENTS); do cat "$$fragment" >> "$(OBJ)/.config"; done
+	+$(KMAKE) olddefconfig
 	grep -Fx "CONFIG_BLK_DEV_RAM_SIZE=$$(($(ROS_DISK_MB) * 1024))" "$(OBJ)/.config"
 	grep -Fx 'CONFIG_EXTRA_FIRMWARE=""' "$(OBJ)/.config"
 	for item in $(PLATFORM_DISABLED); do grep -Fx "# CONFIG_$$item is not set" "$(OBJ)/.config"; done
