@@ -33,7 +33,9 @@ endif
 	test -f "$(LINUX)/arch/$(KERNEL_ARCH)/configs/$(KERNEL_DEFCONFIG)"
 	mkdir -p "$(OBJ)" "$(OUT)"
 	$(KMAKE) $(KERNEL_DEFCONFIG)
+ifneq ($(strip $(KERNEL_CONFIG_TARGETS)),)
 	for config_target in $(KERNEL_CONFIG_TARGETS); do $(KMAKE) $$config_target; done
+endif
 ifeq ($(KERNEL_PLATFORM),airoha)
 	grep -Fx 'CONFIG_BLK_DEV_RAM_SIZE=98304' "$(OBJ)/.config"
 	grep -Fx '# CONFIG_CFG80211_REQUIRE_SIGNED_REGDB is not set' "$(OBJ)/.config"

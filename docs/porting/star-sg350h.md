@@ -83,6 +83,16 @@ RouterOS ARM64 用户态依赖自定义内核接口，而不是只看 ARM64 用�
 
 这些改动并未出现在 ZWRT 中。要在 ZX279133 内核上运行 RouterOS，需要把兼容层移植到 ZTE 内核，或者反过来把 ZTE 支持移植到 `kernel-onutik`。目前两条路都还没有完成。
 
+对 ZWRT 66 个 `patches-7.3` 补丁和 `kernel-onutik` 104 个 RouterOS 相关提交做文件级交叉分析（2027-01-02，ZWRT `88db977a6ad0`）后可见：ZTE 补丁触碰 209 个文件，RouterOS 兼容提交触碰 200 个文件，其中 **21 个文件重叠**。重叠集中在：
+
+- `net/netfilter/nf_flow_table_{inet,ip,offload}.c`、`nf_conntrack_{core,netlink}.c`、`include/net/netfilter/*`；
+- `net/bridge/br_fdb.c`、`include/linux/if_bridge.h`；
+- `net/dsa/user.c`、`include/linux/netdevice.h`、`include/linux/skbuff.h`；
+- `net/ipv4/ip_gre.c`、`net/ipv6/{ip6_gre,ip6_tunnel,sit}.c`；
+- `drivers/leds/{Kconfig,Makefile}`、`drivers/net/wireguard/device.c`。
+
+这意味着两条补丁栈不能机械拼接，必须在这些文件上做语义合并；尤其是 NNP 的 flowtable 卸载与 RouterOS 的 conntrack/flow offload 兼容路径会直接相互影响。
+
 ### 3.3 构建系统写死了 Airoha
 
 PonROS 的 `include/kernel.mk`、`include/fit.mk` 和 `target/linux/airoha/*` 假设：
@@ -168,6 +178,24 @@ SG350H 使用 ZWRT 的 `kmod-nnp` + `zte-pond`/`/dev/zte-pon`，PonROS 使用 Ai
 - `scripts/check_dtb.py`：当前硬编码了 AN7581 的 compatible、PHY、PON、NVMEM、USB、UBI 拓扑，不能直接用于 ZTE；
 - `ros/files/rc.local`：需要 ZTE 服务启动逻辑；
 - 文档：刷机、恢复、已知限制、实机测试记录。
+
+为支持非 Airoha 平台，`port/star-sg350h` 分支已先把以下 target 级变量引入 `include/kernel.mk` 和 `include/fit.mk`（Airoha 默认值保持不变）：
+
+| 变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `KERNEL_PLATFORM` | Airoha 自动为 `airoha`，其他为 `generic` | 控制 Airoha 专属校验/内建驱动是否启用 |
+| `KERNEL_DEFCONFIG` | `qemu_ros_defconfig` | 内核 defconfig 名 |
+| `KERNEL_CONFIG_TARGETS` | Airoha 为 `an7581_ros.config` | 额外的内核配置片段/目标 |
+| `KERNEL_RELEASE` | `7.4.0` | 校验 `include/config/kernel.release` |
+| `KERNEL_DTB_DIR` | `arch/arm64/boot/dts/$(BOARD)` | DTB 输出目录 |
+| `KERNEL_ALL_BUILTIN` | Airoha 为 `1` | 是否强制没有 `=m` 模块并检查 `nf_conntrack/nf_nat` helper |
+| `KERNEL_DTB_CHECK` | Airoha 为 `1` | 是否运行 Airoha 专用 `scripts/check_dtb.py` |
+| `KERNEL_DRIVER_SYMBOLS` | `DRIVER_SYMBOLS` | 需要出现在 `System.map` 的符号 |
+| `KERNEL_BUILTINS` | 空 | 目标平台额外要求内建的配置项 |
+| `FIT_BOOTARGS` | Airoha `ros_ppe...` 参数 | 追加到 FIT `/chosen/bootargs` 的平台参数 |
+| `RAMBOOT_UBI_READONLY` | `1` | 是否在 ramboot DTB 中把 UBI 节点标为只读 |
+
+ZTE 目标将来可以通过设置自己的 `KERNEL_PLATFORM := zte`、defconfig、DTB 目录和 `FIT_BOOTARGS` 接入；`UBI_NODE`、`KERNEL_DTB_CHECK` 等需要针对 `zx279133` 的布局另行实现，不能直接复用 AN7581 的值。
 
 ## 7. 当前结论
 
