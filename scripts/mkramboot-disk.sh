@@ -81,21 +81,21 @@ for extra in "$@"; do
 	cp "$extra" "$ROS_ROOT/var/pdb/$pkg/image"
 done
 
-mkdir -p "$ROS_ROOT/ponros/bin"
-cat > "$ROS_ROOT/ponros/version.txt" <<EOF
-DIST=PonROS
+mkdir -p "$ROS_ROOT/onutik/bin"
+cat > "$ROS_ROOT/onutik/version.txt" <<EOF
+DIST=ONUTik
 VERSION=${ROS_VERSION:-7.25.3}
-BUILD=${PONROS_BUILD_TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}
+BUILD=${ONUTIK_BUILD_TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}
 BOARD=${PROFILE:-unknown}
 TARGET=${TARGET:-unknown}
 BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
-install -m 0755 "$(dirname "$PREINIT")/ponros-persist-d" "$ROS_ROOT/ponros/bin/"
+install -m 0755 "$(dirname "$PREINIT")/onutik-persist-d" "$ROS_ROOT/onutik/bin/"
 if [[ -n ${ROS_SERVICE_DIR:-} && -s $ROS_SERVICE_DIR/modules.order ]]; then
 	while read -r object; do
 		module="$ROS_SERVICE_DIR/${object##*/}"
 		module="${module%.o}.ko"
-		dir="$ROS_ROOT/ponros/modules/7.4.0/kernel/net/netfilter"
+		dir="$ROS_ROOT/onutik/modules/7.4.0/kernel/net/netfilter"
 		case ${module##*/} in
 			nf_nat_h323.ko|nf_nat_pptp.ko) dir="${dir%/*}/ipv4/netfilter" ;;
 		esac
@@ -103,28 +103,28 @@ if [[ -n ${ROS_SERVICE_DIR:-} && -s $ROS_SERVICE_DIR/modules.order ]]; then
 		install -m 0644 "$module" "$dir/"
 	done < "$ROS_SERVICE_DIR/modules.order"
 fi
-install -m 0755 ros/files/rc.local "$ROS_ROOT/ponros/rc.local"
-printf '#!/bin/sh\nexec /flash/ponros/rc.local\n' > "$ROS_ROOT/rw/disk/rc.local"
+install -m 0755 ros/files/rc.local "$ROS_ROOT/onutik/rc.local"
+printf '#!/bin/sh\nexec /flash/onutik/rc.local\n' > "$ROS_ROOT/rw/disk/rc.local"
 chmod 0755 "$ROS_ROOT/rw/disk/rc.local"
 if [[ -n "${WIFI_PAYLOAD:-}" ]]; then
-	cp -a "$WIFI_PAYLOAD" "$ROS_ROOT/ponros/wifi"
+	cp -a "$WIFI_PAYLOAD" "$ROS_ROOT/onutik/wifi"
 fi
 if [[ -n "${EN8811H_FIRMWARE_PAYLOAD:-}" ]]; then
-	mkdir -p "$ROS_ROOT/ponros/wifi/firmware/airoha"
-	cp -a "$EN8811H_FIRMWARE_PAYLOAD/airoha/." "$ROS_ROOT/ponros/wifi/firmware/airoha/"
+	mkdir -p "$ROS_ROOT/onutik/wifi/firmware/airoha"
+	cp -a "$EN8811H_FIRMWARE_PAYLOAD/airoha/." "$ROS_ROOT/onutik/wifi/firmware/airoha/"
 fi
 if [[ -n "${ZTE_FIRMWARE_PAYLOAD:-}" ]]; then
-	mkdir -p "$ROS_ROOT/ponros/wifi/firmware"
-	cp -a "$ZTE_FIRMWARE_PAYLOAD/." "$ROS_ROOT/ponros/wifi/firmware/"
+	mkdir -p "$ROS_ROOT/onutik/wifi/firmware"
+	cp -a "$ZTE_FIRMWARE_PAYLOAD/." "$ROS_ROOT/onutik/wifi/firmware/"
 fi
 if [[ -n "${PON_PAYLOAD:-}" ]]; then
-	cp -a "$PON_PAYLOAD" "$ROS_ROOT/ponros/pon"
-	if [[ -d "$ROS_ROOT/ponros/wifi/firmware/airoha" ]]; then
-		ln -s ../../../pon/firmware/airoha/en7572 "$ROS_ROOT/ponros/wifi/firmware/airoha/en7572"
+	cp -a "$PON_PAYLOAD" "$ROS_ROOT/onutik/pon"
+	if [[ -d "$ROS_ROOT/onutik/wifi/firmware/airoha" ]]; then
+		ln -s ../../../pon/firmware/airoha/en7572 "$ROS_ROOT/onutik/wifi/firmware/airoha/en7572"
 	fi
 fi
 if [[ -n "${WEBUI_PAYLOAD:-}" ]]; then
-	cp -a "$WEBUI_PAYLOAD" "$ROS_ROOT/ponros/webui"
+	cp -a "$WEBUI_PAYLOAD" "$ROS_ROOT/onutik/webui"
 fi
 if [[ -n "$AUTORUN_SCR" ]]; then
 	[[ -f "$AUTORUN_SCR" ]] || { echo "ERROR: autorun script not found: $AUTORUN_SCR" >&2; exit 1; }
@@ -161,7 +161,7 @@ mke2fs -q -t ext4 -F -m 0 -L "RouterOS" -d "$ROS_ROOT" "$P2_IMG"
 dd if="$P2_IMG" of="$DISK_IMG" bs=512 seek=${P2_START} conv=notrunc,sparse status=none
 
 pack_initramfs() {
-	python3 - "$WORK/stage2.cpio" "$PREINIT" "$1" "$FLASH_MODULE" "$ROS_ROOT/ponros/wifi/firmware" <<'PY' | xz -C crc32 -1 -T0
+	python3 - "$WORK/stage2.cpio" "$PREINIT" "$1" "$FLASH_MODULE" "$ROS_ROOT/onutik/wifi/firmware" <<'PY' | xz -C crc32 -1 -T0
 import sys
 from pathlib import Path
 

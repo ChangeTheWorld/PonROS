@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-base=/flash/ponros/pon
+base=/flash/onutik/pon
 export PATH=$base/bin:/pckg/option/bin:/bin:/sbin
 conf=${PON_CONF_PATH:-/flash/rw/pon.conf}
 pidfile=/ram/airoha-pond.line0.pid

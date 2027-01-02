@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export PATH=/pckg/option/bin:/bin:/sbin
-base=/flash/ponros/wifi
+base=/flash/onutik/wifi
 firmware=/ram/firmware
 cal_size=122880
 

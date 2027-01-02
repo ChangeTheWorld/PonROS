@@ -56,7 +56,7 @@ def test(binary, work, profile, image):
     for other, aliases in PROFILES.items():
         for compat in aliases:
             mismatch = None if profile == other else "Image incompatible with this board"
-            check(binary, image, compat, compat, dist="PonROS", error=mismatch)
+            check(binary, image, compat, compat, dist="ONUTik", error=mismatch)
 
     tmp = work / "test.itb"
     cases = [(image, "initrd", b"\xfd7zXZ\x00")]
@@ -89,7 +89,7 @@ def test(binary, work, profile, image):
     data = bytearray(tmp.read_bytes() + ros[-tsize:])
     update_crc(data)
     tmp.write_bytes(data)
-    run(tmp, "relative offsets + SHA-256 + default fallback", dist="PonROS")
+    run(tmp, "relative offsets + SHA-256 + default fallback", dist="ONUTik")
     data[data.rindex(b"second")] ^= 1
     update_crc(data)
     tmp.write_bytes(data)
@@ -130,12 +130,12 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         for profile in ([args.profile] if args.profile else PROFILES):
-            binary = args.binary or args.build_root / "airoha/an7581" / profile / "webui/ponros-sysupgrade"
+            binary = args.binary or args.build_root / "airoha/an7581" / profile / "webui/onutik-sysupgrade"
             if not args.binary and not binary.exists():
-                binary = work / "ponros-sysupgrade"
+                binary = work / "onutik-sysupgrade"
                 subprocess.run(["make", "-sC", ROOT / "target/linux/airoha/webui/src",
                                 f"OUT={work}", binary], check=True)
-            image = args.bin_root / "targets/airoha/an7581" / f"ponros-7.25.3-airoha-an7581-{profile}-sysupgrade.itb"
+            image = args.bin_root / "targets/airoha/an7581" / f"onutik-7.25.3-airoha-an7581-{profile}-sysupgrade.itb"
             test(binary.resolve(), work, profile, image)
 
 

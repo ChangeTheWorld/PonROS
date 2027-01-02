@@ -110,7 +110,7 @@ def run(root):
     put("sys/class/ubi/ubi0/mtd_num", "3")
     for persist, ro, flags, expected in [(1, 0, "0xc00", False), (0, 0, "0xc00", True),
                                          (1, 1, "0xc00", True), (1, 0, "0x800", True), (1, 0, "bad", True)]:
-        put("proc/cmdline", f"console=ttyS0 ponros.persist={persist} ros_ppe=1")
+        put("proc/cmdline", f"console=ttyS0 onutik.persist={persist} ros_ppe=1")
         put("sys/class/ubi/ubi0/ro_mode", str(ro))
         put("sys/class/mtd/mtd3/flags", flags)
         assert get("storage")["read_only"] == expected

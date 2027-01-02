@@ -20,7 +20,7 @@ sysupgrade.bin: sysupgrade.itb
 	tar -C "$$work" --sort=name --owner=0 --group=0 --numeric-owner -cf "$$work/$@" "sysupgrade-$(PROFILE)"; \
 	python3 scripts/append_fwtool_meta.py "$$work/$@" --board "$(PROFILE)" \
 		--supported-devices "$(DEVICE_SUPPORTED_DEVICES)" --compat-version 1.0 \
-		--dist PonROS --version "$(ROS_VERSION)" --target "$(TARGET)"; \
+		--dist ONUTik --version "$(ROS_VERSION)" --target "$(TARGET)"; \
 	mv "$$work/$@" "$(PRODUCT)-$@"
 endif
 
@@ -30,7 +30,7 @@ ramboot.itb sysupgrade.itb: initramfs.cpio.xz kernel.bin
 	cd "$(FIT_DIR)/$(@:%.itb=%)" && { \
 		xz --format=lzma -6 -c "$(PRODUCT)-kernel.bin" > Image.lzma; \
 		cp "$(DTB)" board.dtb; \
-		args="$$(fdtget board.dtb /chosen bootargs) $(strip ponros.persist=$(FIT_PERSIST) $(FIT_BOOTARGS))"; \
+		args="$$(fdtget board.dtb /chosen bootargs) $(strip onutik.persist=$(FIT_PERSIST) $(FIT_BOOTARGS))"; \
 		for property in $(BOOTARGS_PROPERTIES); do fdtput -t s board.dtb /chosen "$$property" "$$args"; done; \
 		if [[ "$@" == ramboot.itb ]]; then \
 			for node in $(RAMBOOT_RO_NODES); do fdtput board.dtb "$$node" read-only; done; \
@@ -43,8 +43,8 @@ ramboot.itb sysupgrade.itb: initramfs.cpio.xz kernel.bin
 		if [[ "$@" == sysupgrade.itb && "$(SPLIT_UBI)" != 1 ]]; then \
 			python3 "$(CURDIR)/scripts/append_fwtool_meta.py" "$@" --board "$(PROFILE)" \
 				--supported-devices "$(DEVICE_SUPPORTED_DEVICES)" --compat-version 1.1 \
-				--compat-message "Install PonROS without keeping PonWrt settings (sysupgrade -n)." \
-				--dist PonROS --version "$(ROS_VERSION)" --target "$(TARGET)"; \
+				--compat-message "Install ONUTik without keeping PonWrt settings (sysupgrade -n)." \
+				--dist ONUTik --version "$(ROS_VERSION)" --target "$(TARGET)"; \
 		fi; \
 		python3 "$(CURDIR)/scripts/check_fit.py" . "$(PRODUCT)-kernel.bin" "$@" --platform "$(SUBTARGET)"; \
 		mkimage -l "$@"; \

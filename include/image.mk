@@ -4,7 +4,7 @@ all: audit $(IMAGES)
 	( flock 9; \
 	  cp "$(PRODUCT)-abi.log" $(addprefix $(PRODUCT)-,$(sort kernel.bin initramfs.cpio.xz $(IMAGES))) "$(BIN_DIR)/"; \
 	  cd "$(BIN_DIR)"; \
-	  sha256sum ponros-* > sha256sums.tmp; \
+	  sha256sum onutik-* > sha256sums.tmp; \
 	  mv sha256sums.tmp sha256sums; \
 	) 9<"$(BIN_DIR)"
 
@@ -62,9 +62,9 @@ initramfs.cpio.xz: en8811h-firmware
 initramfs.cpio.xz: export EN8811H_FIRMWARE_PAYLOAD := $(BUILD_DIR)/en8811h
 endif
 
-PONROS_BUILD_TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
+ONUTIK_BUILD_TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 ROS_WIFI_DEFCONF ?= $(if $(WIFI_DIR),ros/files/defconf-wifi.rsc)
-export PONROS_BUILD_TAG PROFILE TARGET ROS_VERSION
+export ONUTIK_BUILD_TAG PROFILE TARGET ROS_VERSION
 initramfs.cpio.xz: export ROS_SERVICE_DIR := $(OBJ)/net/netfilter/ros
 initramfs.cpio.xz: audit $(ROS_DEFCONF) $(ROS_WIFI_DEFCONF)
 	$(MAKE) -C stage1 OUT="$(BUILD_DIR)"

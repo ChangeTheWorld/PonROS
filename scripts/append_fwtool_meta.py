@@ -22,7 +22,7 @@ def main():
     parser.add_argument('--supported-devices', required=True, type=devices)
     parser.add_argument('--compat-version', default='1.1')
     parser.add_argument('--compat-message', default='')
-    parser.add_argument('--dist', default='PonROS')
+    parser.add_argument('--dist', default='ONUTik')
     parser.add_argument('--version', required=True)
     parser.add_argument('--target', required=True)
     args = parser.parse_args()

@@ -10,7 +10,7 @@ import time
 from http.client import HTTPConnection
 from pathlib import Path
 
-BUILD = Path(os.getenv("PON_BUILD_DIR", "/workdir/ponros-build/airoha/an7581/fiberhome_hg5585f-ct"))
+BUILD = Path(os.getenv("PON_BUILD_DIR", "/workdir/onutik-build/airoha/an7581/fiberhome_hg5585f-ct"))
 CONF = Path("/tmp/test-pon.conf")
 VLANS = Path("/tmp/test-pon-vlans.json")
 ENV = dict(os.environ, PON_SIM="1", PON_SIM_AUTH="admin:test",

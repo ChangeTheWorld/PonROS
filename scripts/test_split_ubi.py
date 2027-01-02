@@ -43,7 +43,7 @@ def make_flash(work, rootfs, seeded):
     # Give rootfs a nonzero ID and put rootfs_data first to exercise lookup by name.
     data = ''
     if seeded:
-        store = work / 'overlay/ponros/rw/store'
+        store = work / 'overlay/onutik/rw/store'
         store.mkdir(parents=True)
         (store / 'fixture').write_text('saved state\n')
         subprocess.run(['mkfs.ubifs', '-m', '1', '-e', str(LEB), '-c', str(DATA_BLOCKS),

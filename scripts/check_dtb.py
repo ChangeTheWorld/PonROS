@@ -176,10 +176,10 @@ def check_g7715v5(mode, boot):
 board = prop('/', 'compatible').split()[0]
 require(board in (*AN7581, G7715V5) and args.board in (None, board), f'Unexpected board {board}')
 boot = prop('/chosen', 'bootargs').split()
-flags = [arg for arg in boot if arg.startswith('ponros.persist=')]
-modes = {'raw': [], 'ramboot': ['ponros.persist=0'], 'sysupgrade': ['ponros.persist=1']}
+flags = [arg for arg in boot if arg.startswith('onutik.persist=')]
+modes = {'raw': [], 'ramboot': ['onutik.persist=0'], 'sysupgrade': ['onutik.persist=1']}
 mode = args.mode or next((k for k, v in modes.items() if flags == v), None)
-require(mode and flags == modes[mode], 'Invalid ponros.persist bootarg')
+require(mode and flags == modes[mode], 'Invalid onutik.persist bootarg')
 if board == G7715V5:
     check_g7715v5(mode, boot)
     sys.exit(0)
