@@ -113,10 +113,12 @@ static bool integer(const char *s, unsigned long min, unsigned long max) {
 }
 static bool valid(Json *config) {
     if (zte_backend()) {
-        Json *x = get(config, "xpon");
+        Json *x = get(config, "xpon"), *m = get(config, "omci"), *o = get(config, "oam");
         const char *mode = value(x, "mode"), *sn = value(x, "serial_number"),
-                   *reg = value(x, "registration_id"), *vendor = value(x, "vendor_id"),
+                   *reg = value(x, "registration_id"), *vendor = value(m, "vendor_id"),
                    *mac = value(x, "pon_mac");
+        if (!*vendor)
+            vendor = value(x, "vendor_id");
         const char *modes[] = {"", "disabled", "gpon", "xgpon", "xgspon", "epon",
                                "10gepon", "epon-10g-1g", "epon-10g-10g"};
         bool mode_ok = false;
@@ -130,7 +132,7 @@ static bool valid(Json *config) {
                       (!strncmp(reg, "text:", 5) && strlen(reg + 5) <= 36 && reg[5]) ||
                       (!strncmp(reg, "hex:", 4) && hex(reg + 4, strlen(reg + 4)) &&
                        strlen(reg + 4) <= 72 && reg[4]);
-        bool vendor_ok = strlen(vendor) == 4 && clean(vendor);
+        bool vendor_ok = !*vendor || (strlen(vendor) == 4 && clean(vendor));
         bool mac_ok = !*mac || (strlen(mac) == 17 && mac[2] == ':' && mac[5] == ':' &&
                                 mac[8] == ':' && mac[11] == ':' && mac[14] == ':' &&
                                 hex((char[]){mac[0], mac[1], 0}, 2) &&
@@ -139,7 +141,15 @@ static bool valid(Json *config) {
                                 hex((char[]){mac[9], mac[10], 0}, 2) &&
                                 hex((char[]){mac[12], mac[13], 0}, 2) &&
                                 hex((char[]){mac[15], mac[16], 0}, 2));
-        return mode_ok && sn_ok && reg_ok && vendor_ok && mac_ok &&
+        const char *ver = value(m, "omcc_version"), *disable = value(m, "disable_enhanced_security");
+        bool ver_ok = !*ver || (!strncmp(ver, "0x", 2) && hex(ver + 2, 2) &&
+                                strtol(ver, NULL, 16) >= 128 && strtol(ver, NULL, 16) <= 180);
+        bool dis_ok = !*disable || !strcmp(disable, "0") || !strcmp(disable, "1");
+        const char *op = value(o, "operator"), *oui = value(o, "ctc_oui"), *gp = value(o, "ge_ports");
+        bool oam_ok = (!*op || !strcmp(op, "ctc") || !strcmp(op, "ieee")) &&
+                      (!*oui || hex(oui, 6)) && (!*gp || integer(gp, 1, 16));
+        return mode_ok && sn_ok && reg_ok && vendor_ok && mac_ok && ver_ok && dis_ok && oam_ok &&
+               strlen(value(m, "loid")) <= 128 && strlen(value(m, "loid_password")) <= 128 &&
                strlen(value(x, "loid")) <= 128 && strlen(value(x, "loid_password")) <= 128;
     }
     Json *x = get(config, "xpon"), *m = get(config, "omci"), *o = get(config, "oam");
@@ -233,12 +243,26 @@ static Json *config_load(void) {
             if (!strcmp(key, "enabled")) cJSON_SetValuestring(get(x, "enabled"), v);
             else if (!strcmp(key, "mode")) cJSON_SetValuestring(get(x, "mode"), v);
             else if (!strcmp(key, "serial_number") || !strcmp(key, "sn")) cJSON_SetValuestring(get(x, "serial_number"), v);
-            else if (!strcmp(key, "registration_id") || !strcmp(key, "reg_id")) cJSON_SetValuestring(get(x, "registration_id"), v);
+            else if (!strcmp(key, "registration_id") || !strcmp(key, "reg_id") || !strcmp(key, "regid")) cJSON_SetValuestring(get(x, "registration_id"), v);
             else if (!strcmp(key, "vendor_id")) { cJSON_SetValuestring(get(x, "vendor_id"), v); cJSON_SetValuestring(get(m, "vendor_id"), v); cJSON_SetValuestring(get(o, "vendor_id"), v); }
             else if (!strcmp(key, "loid")) { cJSON_SetValuestring(get(x, "loid"), v); cJSON_SetValuestring(get(m, "loid"), v); cJSON_SetValuestring(get(o, "loid"), v); }
             else if (!strcmp(key, "loid_password")) { cJSON_SetValuestring(get(x, "loid_password"), v); cJSON_SetValuestring(get(m, "loid_password"), v); cJSON_SetValuestring(get(o, "loid_password"), v); }
+            else if (!strcmp(key, "equipment_id")) { cJSON_SetValuestring(get(m, "equipment_id"), v); cJSON_SetValuestring(get(o, "equipment_id"), v); }
+            else if (!strcmp(key, "hardware_version")) { cJSON_SetValuestring(get(m, "hardware_version"), v); cJSON_SetValuestring(get(o, "hardware_version"), v); }
+            else if (!strcmp(key, "software_version")) { cJSON_SetValuestring(get(m, "software_version"), v); cJSON_SetValuestring(get(o, "software_version"), v); }
+            else if (!strcmp(key, "operator_id")) cJSON_SetValuestring(get(m, "operator_id"), v);
+            else if (!strcmp(key, "omcc_version")) cJSON_SetValuestring(get(m, "omcc_version"), v);
+            else if (!strcmp(key, "disable_enhanced_security")) cJSON_SetValuestring(get(m, "disable_enhanced_security"), v);
+            else if (!strcmp(key, "alloc_id_timeout")) cJSON_SetValuestring(get(m, "alloc_id_timeout"), v);
+            else if (!strcmp(key, "oam_operator") || !strcmp(key, "operator")) cJSON_SetValuestring(get(o, "operator"), v);
+            else if (!strcmp(key, "ctc_oui")) cJSON_SetValuestring(get(o, "ctc_oui"), v);
+            else if (!strcmp(key, "ctc_versions")) cJSON_SetValuestring(get(o, "ctc_versions"), v);
+            else if (!strcmp(key, "model") || !strcmp(key, "onu_model")) cJSON_SetValuestring(get(o, "model"), v);
+            else if (!strcmp(key, "firmware_version")) cJSON_SetValuestring(get(o, "firmware_version"), v);
+            else if (!strcmp(key, "chipset_id")) cJSON_SetValuestring(get(o, "chipset_id"), v);
+            else if (!strcmp(key, "ge_ports")) cJSON_SetValuestring(get(o, "ge_ports"), v);
             else if (!strcmp(key, "pon_mac")) cJSON_SetValuestring(get(x, "pon_mac"), v);
-            else if (!strcmp(key, "netdev")) cJSON_SetValuestring(get(x, "netdev"), v);
+            else if (!strcmp(key, "netdev") || !strcmp(key, "device")) cJSON_SetValuestring(get(x, "netdev"), v);
         }
         if (zf) fclose(zf);
         return cfg;
@@ -311,15 +335,46 @@ static bool merge(Json *cfg, Json *body) {
             }
             if (!v || !clean(v) || !cJSON_SetValuestring(dest, v))
                 return false;
+            if (zte_backend() &&
+                (!strcmp(item->string, "vendor_id") || !strcmp(item->string, "loid") ||
+                 !strcmp(item->string, "loid_password") || !strcmp(item->string, "equipment_id") ||
+                 !strcmp(item->string, "hardware_version") ||
+                 !strcmp(item->string, "software_version"))) {
+                Json *mx = get(cfg, "xpon"), *mm = get(cfg, "omci"), *mo = get(cfg, "oam");
+                const char *mode = value(mx, "mode");
+                bool is_ep = !strncmp(mode, "epon", 4) || !strncmp(mode, "10gepon", 7);
+                bool primary = (!strcmp(s->string, "xpon")) ||
+                               (!is_ep && !strcmp(s->string, "omci")) ||
+                               (is_ep && !strcmp(s->string, "oam"));
+                if (primary) {
+                    if (get(mx, item->string))
+                        cJSON_SetValuestring(get(mx, item->string), v);
+                    if (get(mm, item->string))
+                        cJSON_SetValuestring(get(mm, item->string), v);
+                    if (get(mo, item->string))
+                        cJSON_SetValuestring(get(mo, item->string), v);
+                }
+            }
         }
     }
     return valid(cfg);
 }
 static bool save_config(Json *cfg) {
     if (zte_backend()) {
-        Json *x = get(cfg, "xpon");
+        Json *x = get(cfg, "xpon"), *m = get(cfg, "omci"), *o = get(cfg, "oam");
         const char *mode = value(x, "mode");
+        bool is_ep = !strncmp(mode, "epon", 4) || !strncmp(mode, "10gepon", 7);
+        Json *proto = is_ep ? o : m;
         cJSON_SetValuestring(get(x, "enabled"), (*mode && strcmp(mode, "disabled")) ? "1" : "0");
+        const char *vendor = value(proto, "vendor_id");
+        if (!*vendor)
+            vendor = value(x, "vendor_id");
+        const char *loid = value(proto, "loid");
+        if (!*loid)
+            loid = value(x, "loid");
+        const char *loid_pw = value(proto, "loid_password");
+        if (!*loid_pw)
+            loid_pw = value(x, "loid_password");
         char *buf = NULL;
         size_t len = 0;
         FILE *out = open_memstream(&buf, &len);
@@ -330,9 +385,23 @@ static bool save_config(Json *cfg) {
         fprintf(out, "\toption mode '%s'\n", mode);
         fprintf(out, "\toption serial_number '%s'\n", value(x, "serial_number"));
         fprintf(out, "\toption registration_id '%s'\n", value(x, "registration_id"));
-        fprintf(out, "\toption loid '%s'\n", value(x, "loid"));
-        fprintf(out, "\toption loid_password '%s'\n", value(x, "loid_password"));
-        fprintf(out, "\toption vendor_id '%s'\n", value(x, "vendor_id"));
+        fprintf(out, "\toption loid '%s'\n", loid);
+        fprintf(out, "\toption loid_password '%s'\n", loid_pw);
+        fprintf(out, "\toption vendor_id '%s'\n", vendor);
+        fprintf(out, "\toption equipment_id '%s'\n", value(proto, "equipment_id"));
+        fprintf(out, "\toption hardware_version '%s'\n", value(proto, "hardware_version"));
+        fprintf(out, "\toption software_version '%s'\n", value(proto, "software_version"));
+        fprintf(out, "\toption operator_id '%s'\n", value(m, "operator_id"));
+        fprintf(out, "\toption omcc_version '%s'\n", value(m, "omcc_version"));
+        fprintf(out, "\toption disable_enhanced_security '%s'\n", value(m, "disable_enhanced_security"));
+        fprintf(out, "\toption alloc_id_timeout '%s'\n", value(m, "alloc_id_timeout"));
+        fprintf(out, "\toption oam_operator '%s'\n", value(o, "operator"));
+        fprintf(out, "\toption ctc_oui '%s'\n", value(o, "ctc_oui"));
+        fprintf(out, "\toption ctc_versions '%s'\n", value(o, "ctc_versions"));
+        fprintf(out, "\toption onu_model '%s'\n", value(o, "model"));
+        fprintf(out, "\toption firmware_version '%s'\n", value(o, "firmware_version"));
+        fprintf(out, "\toption chipset_id '%s'\n", value(o, "chipset_id"));
+        fprintf(out, "\toption ge_ports '%s'\n", value(o, "ge_ports"));
         fprintf(out, "\toption pon_mac '%s'\n", value(x, "pon_mac"));
         fprintf(out, "\toption netdev '%s'\n", value(x, "netdev"));
         bool ok = !fclose(out) && atomic_save(conf_path(), buf);
@@ -668,16 +737,17 @@ static char *capture(char *const argv[]) {
 }
 static char *pond(char *command) {
     if (zte_backend()) {
-        char ctl[PATH_MAX];
+        char ctl[PATH_MAX], cpath[PATH_MAX];
         snprintf(ctl, sizeof(ctl), "%szte-ponctl", zte_base());
+        snprintf(cpath, sizeof(cpath), "%s", conf_path());
         if (!strcmp(command, "status"))
-            return capture((char *[]){ctl, "status", "--json", NULL});
+            return capture((char *[]){ctl, "-c", cpath, "-s", "/ram/zte-pond.sock", "status", "--json", NULL});
         if (!strcmp(command, "optical"))
-            return capture((char *[]){ctl, "optical", "--json", NULL});
+            return NULL;
         if (!strcmp(command, "datapath"))
-            return capture((char *[]){ctl, "datapath", NULL});
+            return capture((char *[]){ctl, "-c", cpath, "-s", "/ram/zte-pond.sock", "datapath", NULL});
         if (!strcmp(command, "events"))
-            return capture((char *[]){ctl, "status", "--json", NULL});
+            return NULL;
     }
     return capture((char *[]){BASE "bin/airoha-pond", command, "--line", "line0", NULL});
 }
@@ -881,18 +951,23 @@ static bool control_available(void) {
 static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *hw, bool diag) {
     const char *mode = value(line, "mode");
     bool ep = *mode == 'e';
-    char ctl[PATH_MAX];
+    char ctl[PATH_MAX], cpath[PATH_MAX];
     snprintf(ctl, sizeof(ctl), "%szte-ponctl", zte_base());
-    char *data = *mode ? (zte_backend() ? capture((char *[]){ctl, "status", "--json", NULL})
+    snprintf(cpath, sizeof(cpath), "%s", conf_path());
+    char *data = *mode ? (zte_backend() ? capture((char *[]){ctl, "-c", cpath, "-s", "/ram/zte-pond.sock", "status", "--json", NULL})
                                         : capture((char *[]){BASE "bin/ponctl", "status", "--json", NULL})) : NULL;
     Json *snapshot = data ? cJSON_Parse(data) : NULL;
     free(data);
-    data = *mode ? pond("status") : NULL;
-    Json *a = data ? cJSON_Parse(data) : NULL;
-    free(data);
-    data = zte_backend() && *mode ? pond("optical") : NULL;
-    Json *zte_optical = data ? cJSON_Parse(data) : NULL;
-    free(data);
+    Json *a = NULL;
+    if (zte_backend()) {
+        Json *ps = get(snapshot, "pond");
+        a = cJSON_IsObject(ps) ? cJSON_Duplicate(ps, 1) : NULL;
+    } else {
+        data = *mode ? pond("status") : NULL;
+        a = data ? cJSON_Parse(data) : NULL;
+        free(data);
+    }
+    Json *zte_optical = NULL;
     if (zte_backend() && snapshot) {
         Json *driver = get(snapshot, "driver"), *optical = get(snapshot, "optical"),
              *datapath = get(snapshot, "datapath"), *pond_status = get(snapshot, "pond");
@@ -900,7 +975,8 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
             optical = zte_optical;
         if (cJSON_IsObject(driver)) {
             copy(line, "onu_state", get(driver, "onu_state"));
-            copy(line, "mode", get(driver, "mode"));
+            if (*value(driver, "mode"))
+                cJSON_SetValuestring(get(line, "mode"), value(driver, "mode"));
             copy(line, "los", get(driver, "rx_los"));
             copy(line, "lof", get(driver, "ds_synced"));
             copy(line, "onu_id", get(driver, "onu_id_num"));
@@ -915,14 +991,19 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
             copy(opt, "bias_ma", get(optical, "tx_bias_ma"));
             copy(opt, "tx_power_dbm", get(optical, "tx_power_dbm"));
             copy(opt, "rx_power_dbm", get(optical, "rx_power_dbm"));
-            str(opt, "frontend_model", "GN28L97");
-            str(hw, "frontend", "GN28L97");
+            const char *chip = value(optical, "calib_chip");
+            if (!*chip || !strcmp(chip, "unknown"))
+                chip = value(optical, "chip");
+            if (!*chip || !strcmp(chip, "unknown"))
+                chip = "GN28L97";
+            cJSON_SetValuestring(get(opt, "frontend_model"), chip);
+            cJSON_SetValuestring(get(hw, "frontend"), chip);
         }
         if (cJSON_IsObject(datapath)) {
             copy(dp, "tcont", get(datapath, "tcont"));
         }
         if (cJSON_IsObject(pond_status))
-            copy(agent, "status", get(pond_status, "state"));
+            copy(agent, "status", get(pond_status, "backend_state"));
     }
     Json *reg = get(snapshot, "registration"), *front = get(snapshot, "frontend"),
          *phy = get(snapshot, "line");
@@ -934,9 +1015,10 @@ static void live(Json *out, Json *line, Json *opt, Json *agent, Json *dp, Json *
     bool connected = truth(a, "channel_available"),
          link = ep ? truth(reg, "llid_valid") : !strcmp(value(reg, "onu_state"), "O5");
     if (zte_backend()) {
-        connected = !strcmp(value(reg, "service_ready"), "1") ||
-                    !strcmp(value(reg, "ds_synced"), "1");
-        link = connected || !strcmp(value(reg, "onu_state"), "O5");
+        link = cJSON_GetNumberValue(get(reg, "onu_state_num")) == 5 ||
+               !strncmp(value(reg, "onu_state"), "O5", 2);
+        connected = truth(a, "channel_available") ||
+                    !strcmp(value(reg, "service_ready"), "1") || link;
     }
     char fdir[256] = "", fmodel[64] = "";
     bool has_frontend = find_frontend_dir(fdir, sizeof(fdir));

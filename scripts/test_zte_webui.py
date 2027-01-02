@@ -66,15 +66,30 @@ def main():
             return int(lines[0]), json.loads("\n".join(lines[1:])) if len(lines) > 1 else None
         code, cfg = pon_call("GET /api/pon/config")
         assert code == 200 and cfg["xpon"]["netdev"] == "pon1"
-        body = json.dumps({"xpon": {"mode": "gpon", "serial_number": "ZTEG12345678",
-                                    "registration_id": "text:customer-123", "vendor_id": "ZTEG",
-                                    "loid": "alice", "loid_password": "secret", "pon_mac": "02:27:91:33:00:01"}})
+        body = json.dumps({
+            "xpon": {"mode": "xgpon", "serial_number": "ZTEG12345678",
+                     "registration_id": "text:customer-123", "pon_mac": "02:27:91:33:00:01"},
+            "omci": {"vendor_id": "HWTC", "loid": "alice", "loid_password": "secret",
+                     "equipment_id": "HG8145X6", "hardware_version": "V1.0",
+                     "software_version": "V5R020C00S100", "operator_id": "CTC",
+                     "omcc_version": "0xb4", "disable_enhanced_security": "1"},
+        })
         code, saved = pon_call("POST /api/pon/config", body)
-        assert code == 200 and saved["xpon"]["mode"] == "gpon"
+        assert code == 200 and saved["xpon"]["mode"] == "xgpon"
+        assert saved["omci"]["equipment_id"] == "HG8145X6"
         text = (root / "flash/rw/pon.conf").read_text()
         assert "config pon 'main'" in text and "option enabled '1'" in text
+        assert "option equipment_id 'HG8145X6'" in text and "option omcc_version '0xb4'" in text
+        assert "option vendor_id 'HWTC'" in text and "option loid 'alice'" in text
         code, reloaded = pon_call("GET /api/pon/config")
         assert code == 200 and reloaded["xpon"]["registration_id"] == "text:customer-123"
+        assert reloaded["omci"]["equipment_id"] == "HG8145X6"
+        assert reloaded["omci"]["hardware_version"] == "V1.0"
+        assert reloaded["omci"]["software_version"] == "V5R020C00S100"
+        assert reloaded["omci"]["operator_id"] == "CTC"
+        assert reloaded["omci"]["omcc_version"] == "0xb4"
+        assert reloaded["omci"]["disable_enhanced_security"] == "1"
+        assert reloaded["omci"]["loid"] == "alice" and reloaded["omci"]["vendor_id"] == "HWTC"
         bad = json.dumps({"xpon": {"mode": "invalid"}})
         code, _ = pon_call("POST /api/pon/config", bad)
         assert code == 400
