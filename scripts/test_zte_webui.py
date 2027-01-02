@@ -52,6 +52,12 @@ def main():
         flows = json.loads(subprocess.check_output([exe, "flows"], cwd=root, env=env, text=True))
         assert status["soc"] == "ZX279133" and status["model"] == "ZTE ZXHN G7715V5"
         assert status["nnp"] is True and status["npu"] is True
+        assert status["offload_enable"] == 1 and status["offload_writable"] is False
+        (root / "sys/kernel/debug/zx279133_ros_offload").mkdir(parents=True, exist_ok=True)
+        (root / "sys/kernel/debug/zx279133_ros_offload/offload_enable").write_text("1\n")
+        (root / "sys/kernel/debug/zx279133_ros_offload/flush").write_text("")
+        st_rw = json.loads(subprocess.check_output([exe, "status"], cwd=root, env=env, text=True))
+        assert st_rw["offload_enable"] == 1 and st_rw["offload_writable"] is True
         assert telemetry["platform"] == "zte" and telemetry["nnp"]["bound_flows"] == 7
         assert telemetry["ppe"]["bound_flows"] == 7 and telemetry["ppe"]["hw_bytes"] == 4567
         assert isinstance(telemetry["cpu"], list)

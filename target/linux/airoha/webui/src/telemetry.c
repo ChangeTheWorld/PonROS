@@ -88,7 +88,17 @@ static void ppe(FILE *out) {
     fputs(",\"offload_min_pkts\":", out);
     number(out, PPE "offload_min_pkts");
 }
+static bool zte_backend(void);
 void settings(FILE *out) {
+    if (zte_backend()) {
+        fputs("{\"ok\":true,\"offload_enable\":", out);
+        if (!access(ZTE_CTL "offload_enable", F_OK))
+            number(out, ZTE_CTL "offload_enable");
+        else
+            fputs("1", out);
+        fputc('}', out);
+        return;
+    }
     fputs("{\"ok\":true,", out);
     ppe(out);
     fputc('}', out);
@@ -601,8 +611,15 @@ static void zte_status(FILE *out, const char *auth) {
     string_file(out, PROCFS "sys/kernel/hostname");
     fputs(",\"kernel\":", out);
     quote(out, uts.release);
-    fprintf(out, ",\"uptime\":%ld,\"nnp\":%s,\"npu\":%s,\"cpu_khz\":", up.tv_sec,
+    fprintf(out, ",\"uptime\":%ld,\"nnp\":%s,\"npu\":%s,\"offload_enable\":", up.tv_sec,
             nnp_ready ? "true" : "false", nnp_ready ? "true" : "false");
+    bool ctl_exists = !access(ZTE_CTL "offload_enable", F_OK);
+    if (ctl_exists)
+        number(out, ZTE_CTL "offload_enable");
+    else
+        fputs(nnp_ready ? "1" : "null", out);
+    fprintf(out, ",\"offload_writable\":%s,\"cpu_khz\":",
+            ctl_exists && !access(ZTE_CTL "offload_enable", W_OK) ? "true" : "false");
     number(out, SYSFS "devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
     temperatures(out);
     fputs(",\"ethernet\":{\"pon1\":\"eth1\",\"lan1\":\"ether0\",\"lan2\":\"ether1\",\"lan3\":\"ether2\",\"lan4\":\"ether3\"},\"flows\":",

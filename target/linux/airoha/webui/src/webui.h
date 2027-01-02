@@ -21,6 +21,7 @@
 #define SYSFS WEBUI_ROOT "/sys/"
 #define PROCFS WEBUI_ROOT "/proc/"
 #define PPE SYSFS "kernel/debug/ppe/"
+#define ZTE_CTL SYSFS "kernel/debug/zx279133_ros_offload/"
 #define DT PROCFS "device-tree/"
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 typedef unsigned long long counter;

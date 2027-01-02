@@ -98,8 +98,17 @@ static int control(const char *p) {
     if (!consume(&p, "}") || p[strspn(p, " \r\n\t")] || !action ||
         arg != (action == FLUSH ? 0 : action == MINIMUM ? MINIMUM : ENABLE))
         return 400;
-    const char *paths[] = {NULL, PPE "offload_enable", PPE "offload_min_pkts", PPE "flush",
-                           PPE "wifi_offload_enable", l2_control(), peer_control()};
+    bool use_zte = access(PPE "offload_enable", F_OK) != 0 &&
+                   access(ZTE_CTL "offload_enable", F_OK) == 0;
+    const char *paths[] = {NULL,
+                           use_zte ? ZTE_CTL "offload_enable" : PPE "offload_enable",
+                           PPE "offload_min_pkts",
+                           use_zte ? ZTE_CTL "flush" : PPE "flush",
+                           PPE "wifi_offload_enable",
+                           l2_control(),
+                           peer_control()};
+    if (use_zte && action != ENABLE && action != FLUSH)
+        return 503;
     int fd = open(paths[action], O_WRONLY);
     if (fd < 0)
         return 503;

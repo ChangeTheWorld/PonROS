@@ -69,8 +69,8 @@
  <section class="npu-panel"><div class="npu-row"><h2>Forwarding paths</h2><div class="tools"><button id="npu-merge" type="button" aria-pressed="${mergeDevices}" title="Merge IPv4, IPv6 and L2B entries of the same device">Merge devices</button>${segments("mode", ["Clients", "SoC ports"])}</div></div><div class="diagram"></div></section>
  <section class="npu-panel"><div class="npu-row"><h2>Live trend</h2><select id="npu-metric" aria-label="Trend metric"><option>Throughput (Mbps)</option><option>Packet rate (Kpps)</option><option>Buffer & CPU (%)</option></select></div>
  <div class="trend"></div></section></div>
- <section class="npu-panel"><div class="npu-row"><h2>PSE queues</h2><small>Input / Output · Drops</small></div><div class="matrix"></div><div class="radios"></div></section>
- <section class="npu-panel"><div class="npu-row"><div><h2>PPE hardware flows</h2> <small class="counts"></small></div><div class="tools">
+ <section class="npu-panel"><div class="npu-row"><h2 id="npu-matrix-title">PSE queues</h2><small id="npu-matrix-sub">Input / Output · Drops</small></div><div class="matrix"></div><div class="radios"></div></section>
+ <section class="npu-panel"><div class="npu-row"><div><h2 id="npu-flows-title">PPE hardware flows</h2> <small class="counts"></small></div><div class="tools">
  <button class="clear" hidden></button><input id="npu-search" type="search" placeholder="Search flows" aria-label="Search flows">${segments("filter", ["BND only", "All"])}</div></div>
  <div class="npu-scroll"><table><thead><tr>${["State", "Protocol", "Source → Destination", "NAT rewrite", "Egress", "Mbps", "Packets / Bytes"].map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody></tbody></table></div></section>
  </div><dialog aria-labelledby="npu-auth-title"><form><h2 id="npu-auth-title">RouterOS admin</h2><p role="alert"></p>
@@ -152,13 +152,22 @@
     return response.json();
   }
   function controls() {
+    const isZte = status.platform === "zte" || data.platform === "zte";
     const min = $("#npu-min");
-    for (const [id, , field] of switches) {
+    for (const [id, label, field] of switches) {
       const button = $("#" + id);
+      const showLabel = isZte && id === "npu-enable" ? "NNP Hardware Offload" : label;
+      if (button.textContent !== showLabel) button.innerHTML = `<i></i>${showLabel}`;
+      button.hidden = isZte && status[field] == null;
       button.setAttribute("aria-checked", String(!!status[field]));
-      button.disabled = busy || status[field] == null;
+      const ro = isZte && id === "npu-enable" && status.offload_writable === false;
+      button.disabled = busy || status[field] == null || ro;
     }
-    $("#npu-flush").disabled = busy || status.offload_enable == null;
+    const flush = $("#npu-flush");
+    const flushRo = isZte && status.offload_writable === false;
+    flush.hidden = flushRo;
+    flush.disabled = busy || status.offload_enable == null || flushRo;
+    min.parentElement.hidden = isZte && status.offload_min_pkts == null;
     min.disabled = busy || status.offload_min_pkts == null;
     if (status.offload_min_pkts != null) {
       const v = String(status.offload_min_pkts);
@@ -253,18 +262,33 @@
     $("#npu-device").textContent = [s.identity || s.hostname, s.soc, s.model].filter(Boolean).join(" · ");
     const accounting = p.ifc_total == null ? "" :
       " · IFC " + p.ifc_used + "/" + p.ifc_total + " · TDMA uncounted " + p.tdma_uncounted;
-    const sensors = (t.temperatures || s.temperatures || [])
-      .filter((sensor) => sensor.temp_mc != null)
-      .map((sensor) => esc(sensor.name) + " " + fmt(sensor.temp_mc / 1000) + " °C");
+    const rawSensors = (t.temperatures || s.temperatures || []).filter((sensor) => sensor.temp_mc != null);
+    const nameTotals = new Map();
+    for (const sensor of rawSensors) nameTotals.set(sensor.name, (nameTotals.get(sensor.name) || 0) + 1);
+    const nameSeen = new Map();
+    const sensors = rawSensors.map((sensor) => {
+      const total = nameTotals.get(sensor.name) || 1;
+      const idx = (nameSeen.get(sensor.name) || 0) + 1;
+      nameSeen.set(sensor.name, idx);
+      const label = total > 1 ? `${sensor.name} #${idx}` : sensor.name;
+      return esc(label) + " " + fmt(sensor.temp_mc / 1000) + " °C";
+    });
     if (!sensors.length && s.temp_mc != null) sensors.push(fmt(s.temp_mc / 1000) + " °C");
     const woeBadge = s.wifi_woe?.lease ? " · Wi-Fi WOE" : "";
     const npuBadge = isZte
       ? `<b class="${s.nnp ? "green" : "amber"}">NNP ${s.nnp ? "Online" + woeBadge : "offline"}</b>`
       : `<b class="${s.npu && s.wdt_cores === 8 ? "green" : "amber"}">NPU ${s.npu ? `${s.wdt_cores}/8 RV32` : "offline"}</b>`;
+    const metaParts = [
+      ...sensors,
+      ...(s.cpu_khz ? [fmt(s.cpu_khz / 1000, 0) + " MHz"] : []),
+      ...(s.fastpath != null ? ["FastPath " + (s.fastpath ? "on" : "off")] : []),
+    ];
     $("#npu-system").innerHTML = `${npuBadge}
  ${s.sha256 ? `<code title="${esc(s.firmware)}">SHA-256 ${esc(s.sha256)}</code>` : ""}
- ${sensors.join(" · ")} ${s.cpu_khz ? fmt(s.cpu_khz / 1000, 0) + " MHz" : ""}
- ${s.fastpath != null ? "FastPath " + (s.fastpath ? "on" : "off") : ""}`;
+ ${metaParts.join(" · ")}`;
+    $("#npu-matrix-title").textContent = isZte ? "NNP subsystems" : "PSE queues";
+    $("#npu-matrix-sub").textContent = isZte ? "ZCAM · L2BR · WOE · PPPoE" : "Input / Output · Drops";
+    $("#npu-flows-title").textContent = isZte ? "NNP hardware flows" : "PPE hardware flows";
     controls();
     const drops = t.mmio
       ? ports.reduce((n, q) => n + (q.drops || 0), 0) + (t.gdm || []).reduce((n, g) => n + g.rx_drop + g.tx_drop, 0)
