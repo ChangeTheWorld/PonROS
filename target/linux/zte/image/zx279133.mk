@@ -31,6 +31,8 @@ define Device/star_sg350h
   ROS_EXTRA_PACKAGES := option
   KERNEL_PATCHES := target/linux/zte/patches/0001-arm64-dts-zte-add-STAR-SG350H-board.patch
   KERNEL_CONFIG_FRAGMENTS := $(BOARD_DIR)/$(SUBTARGET)/star_sg350h.config
+  # OEM zxboot U-Boot only ships a gzip decompressor (compression type 0).
+  KERNEL_FIT_COMPRESSION := gzip
   PON_DIR := $(BOARD_DIR)/zx279133/pon
   WEBUI_DIR := $(BOARD_DIR)/../airoha/webui
   ROS_DEFCONF := $(BOARD_DIR)/defconf/zx279133-4port.rsc

@@ -7,11 +7,11 @@
 	images {
 		kernel-1 {
 			description = "Linux 7.4.0 RouterOS ARM64";
-			data = /incbin/("Image.lzma");
+			data = /incbin/("@KERNEL_PAYLOAD@");
 			type = "kernel";
 			arch = "arm64";
 			os = "linux";
-			compression = "lzma";
+			compression = "@KERNEL_COMPRESSION@";
 			load = <@LOADADDR@>;
 			entry = <@LOADADDR@>;
 			hash-1 {
