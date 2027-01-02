@@ -8,7 +8,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [fiberhome_hg5585f-ct, qemu_virt, star_sg350h]
+        # Keep the SG350H bring-up branch focused on the target under
+        # development; pushes to other branches and PRs keep the full matrix.
+        profile: ${{ fromJSON(github.ref == 'refs/heads/port/star-sg350h' && '["star_sg350h"]' || '["fiberhome_hg5585f-ct", "qemu_virt", "star_sg350h"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
